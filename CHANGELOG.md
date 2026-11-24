@@ -1,5 +1,54 @@
 # Cambios
 
+## 0.2.8 — evals quality puntúa la respuesta cruda; Sí/No, "Total: N" y valores solo del anchor
+
+Nada mueve la línea base de prompts (`prompt_hash` aabeff39c4ee / a447c50efa60): ni schemas de tools ni
+prompts cambian; solo el evaluador, `strip_marks` y un atributo del orquestador.
+
+Diagnóstico (`quality_v4`, 2026-11-19, `--runs 1`): 7 no evaluables frente a 2 en `quality_v3`. Tres causas
+sumadas: (1) con una sola corrida `consolidate` no puede descartar un no evaluable (en v3 los tapaban las otras
+dos); (2) `default_runner` puntuaba la respuesta YA con las notas de pantalla: la nota `_Búsqueda sobre:
+pos@rama (+67 sobre master), hsm@rama (+9 …)_` aportaba 67/9/10/5 y el 16743 del nombre de la rama (5 enteros
+→ "6 números candidatos" en dos count, reproducido exacto), y la marca `⚠ no existe` de citation_check entraba
+en `_NEGATION_RE` (existence "no afirma ni niega con claridad"); (3) negaciones parciales en prosa junto a
+citas, ya presentes en v3.
+
+- **Respuesta cruda** (`Orchestrator.last_raw_result`): la respuesta antes de `with_bounded_note` y
+  `_with_branch_note`, en los dos caminos (forzado y plan); vacía si la corrida no llegó a un agente.
+  `quality_evals.default_runner` puntúa ese texto (cae a la mostrada si está vacía).
+- **`strip_marks` como defensa** (`claim_check._MARKS_RE`): además de las marcas del verificador quita
+  `⚠ no existe`, `⚠ línea fuera de rango`, la nota `Búsqueda sobre…`, la nota "Respuesta acotada…" y la
+  cabecera `[fuera del stack: N coincidencias]`. Test central: añadir CUALQUIER nota de pantalla a una
+  respuesta no cambia su puntuación.
+- **existence**: si la respuesta empieza con Sí/No (con o sin tilde, con signos o negrita) eso es la
+  afirmación, antes que `_NEGATION_RE`. "No" con citas es evaluable (fallo si el patrón existe).
+- **count**: una línea `Total: N` (también `**Total:** N`, `Total = N`) decide; sin ella, o con dos distintas,
+  sigue el conteo de enteros sueltos. Los casos count del proyecto piden "Termina con una línea 'Total: N'"
+  (`cases.json`, copia previa `cases.json.pre_v028`).
+- **consistency**: los valores se comparan solo en citas cuyo archivo es un anchor resuelto
+  (`_cite_in_anchor`); las citas de apoyo solo entran al Jaccard informativo.
+- Casos `draft-existence-2/6/8` del proyecto con `forced_agent: architecture` ("forzado: medir formato")
+  para que el planner no reescriba la pregunta (alargaba el pedido de 34-74 a 163-205 caracteres). Ningún
+  caso cambia de `review`.
+- Tests sin red (`tests/test_quality_evals.py`, 36): nota de rama con 67/9/10/5/16743 en un count, `⚠ no
+  existe` en un existence, desglose "1/3/7" con y sin línea Total, respuesta que empieza con No y trae citas,
+  valor distinto en una cita de apoyo, símbolo retirado del archivo (caso de `draft-location-5`) y
+  `last_raw_result` sin notas con agente falso.
+
+### Límites
+- El efecto de `[fuera del stack: N]` en count está **inferido** (añade un entero si N ≠ la respuesta), no
+  medido en respuestas reales: los reportes no guardan el texto y la vista previa corta a 500 caracteres.
+- El desglose del modelo ("3 handlers: 1 … 7 …") sigue ocurriendo; sin línea Total el caso queda no evaluable.
+- Los valores de consistencia se agrupan por LÍNEA: una cita de apoyo en la misma línea que la del anchor
+  comparte sus valores y sí penaliza; la comparación es por cita escrita (`token.go:6` ≠
+  `svc-api/service/token.go:6`).
+- El set de oro se ajustó mirando los fallos de v4 (inputs count, `forced_agent`): la próxima corrida no es
+  comparable con v3/v4 sin ese aviso.
+- `draft-location-5` caducó porque el símbolo se retiró del repo (no se movió): retirar o redefinir el caso,
+  `--refresh` no aplica. `cons-sender-url` y `cons-panfor` caducaron por cambios en el anchor con el símbolo
+  aún definido: revisar y `--refresh`.
+- Sin corrida real de evals en este cambio (sin modelo): todo probado con runner y agentes falsos.
+
 ## 0.2.7 — paso 12b-C: que un "no existe" no salga de buscar solo en el tipo de archivo del stack
 
 Nada mueve la línea base de prompts (`prompt_hash` aabeff39c4ee / a447c50efa60): ni schemas de tools ni

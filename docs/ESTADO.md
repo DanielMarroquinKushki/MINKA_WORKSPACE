@@ -1,6 +1,6 @@
 # Estado de minka — qué es, cómo funciona y qué se ha comprobado
 
-Fecha: 2026-11-17 · versión del paquete 0.2.7 (paso 12b; última etiqueta publicada `v0.2.4`) · suite: ver `uv run pytest -q`.
+Fecha: 2026-11-24 · versión del paquete 0.2.8 (paso 12b + evaluador; última etiqueta publicada `v0.2.4`) · suite: ver `uv run pytest -q`.
 Todo lo afirmado aquí se verifica en el código (`archivo:línea`), en los tests o en los informes de
 medición (`escaner_final.md`, `escaner_cierre.md`, `escaner_separacion.md`). Lo que no se pudo
 comprobar está marcado **no verificado**. Los ejemplos usan un "proyecto de ejemplo" con repos
@@ -237,7 +237,7 @@ respuesta dice "no existe", "no hay" o `[NO ENCONTRADO` y un repo no está en su
 | Exclusión y redacción en todas las tools de lectura | `tests/test_security.py` (18 tests, repo temporal con los 13 tipos excluidos; cliente falso que obedece un comentario de inyección y la tool lo bloquea) | tests |
 | Voz, decisiones y referencias ADR | `tests/test_voice_decisions.py` (17), medición directa vs cercana: 15 líneas, $0.50 / $0.21 (`stats --source voice_before/voice_after`) | tests · n=2 |
 | Verificador: tools, inferido, runtime, inconsistencia | `tests/test_lote3_verificador.py` (16) | tests |
-| Evals quality (golden set determinista) | `tests/test_quality_evals.py` (28); línea base `quality_v3`: 20 casos, 18 evaluables, 18 aciertos, 2 no evaluables, 0 inestables, `--runs 3`, $7.92 de $12 | medido n=3 |
+| Evals quality (golden set determinista) | `tests/test_quality_evals.py` (36); línea base `quality_v3`: 20 casos, 18 evaluables, 18 aciertos, 2 no evaluables, 0 inestables, `--runs 3`, $7.92 de $12. `quality_v4` (2026-11-19, `--runs 1`, $3.57): 10 evaluables, 7 aciertos, 7 no evaluables, 3 caducados, 1 inestable; diagnóstico y arreglo en 0.2.8 (`CHANGELOG.md`) | medido n=3 · n=1 |
 
 ## 7. Limitaciones
 
@@ -268,6 +268,12 @@ respuesta dice "no existe", "no hay" o `[NO ENCONTRADO` y un repo no está en su
   500 caracteres. El ejemplo `'*.go'` del schema de `grep_code` sigue sesgando al modelo (83 % de los grep
   guardados) y no se tocó por `prompt_hash`. Sin ripgrep real en la máquina de desarrollo: la pasada del
   stack usa el fallback Python (rg **no verificado** aquí).
+- Evaluador 0.2.8: `evals quality` puntúa `Orchestrator.last_raw_result` (sin notas de pantalla) tras
+  `strip_marks`; existence acepta Sí/No inicial, count una línea `Total: N`, consistency compara valores
+  solo en citas del anchor. Límites: el efecto de `[fuera del stack: N]` en count está inferido, no
+  medido; el desglose del modelo sigue ocurriendo (sin línea Total → no evaluable); los valores se
+  agrupan por línea y se comparan por cita escrita; el set se ajustó mirando los fallos de v4; sin
+  corrida real tras el arreglo (**no verificado** con modelo).
 - Paso 12b (0.2.5) es un **medidor pasivo con muestra pequeña**: semana 45 con 125 corridas, 46 con 18,
   47 con 2; casi todas las celdas de `stats --salud` dicen "sin datos suficientes" hasta juntar 20 por
   categoría. Sobre lo guardado solo 10 de 112 negaciones eran evaluables con el patrón estricto
@@ -375,7 +381,11 @@ Tarifa de lista de Anthropic sobre tokens medidos (`core/pricing.py`); no es la 
   entre la base (22 casos, 70,6 %) y v2/v3 (20 casos: se retiraron 2 existence); los `cons-*`
   usan anchor y los 12 casos añadidos el 11-nov están "sin revisar". Guarda de regresión: una
   corrida con tasa < 1,0 sobre los 18 evaluables, cualquier caducado sin revisar o inestable > 0
-  obliga a revisar antes de cambiar prompts o tools.
+  obliga a revisar antes de cambiar prompts o tools. **quality_v4** (2026-11-19, `--runs 1`, $3.57 de $6):
+  10 evaluables, 7 aciertos, 7 no evaluables, 3 caducados (`draft-location-5`: símbolo retirado del repo;
+  `cons-sender-url` y `cons-panfor`: anchor cambiado con el símbolo aún definido), 1 inestable. Causas y
+  arreglo en `CHANGELOG.md` → 0.2.8; la siguiente corrida no es comparable con v3/v4 (inputs count y
+  `forced_agent` ajustados mirando los fallos).
 - **Línea base**: `prompt_hash` = sha256 de prompts + schemas de tools + modelos
   (`core/baseline.py:32-41`). Igual hash ⇔ misma línea base; todos los cambios de los últimos ciclos
   la dejaron en el mismo valor (escaner_cierre, 59 corridas del mes lo llevan).
@@ -452,6 +462,6 @@ Tarifa de lista de Anthropic sobre tokens medidos (`core/pricing.py`); no es la 
 | `read_file` excluye archivos sensibles | `core/security.py`, `tests/test_security.py` | verificado |
 | Secretos redactados antes del modelo y del disco | `security.redact`, `tests/test_security.py` | verificado |
 | Decisiones y alcance como contexto a $0 | `core/memory/decisions.py`, `tests/test_voice_decisions.py` | verificado |
-| Golden set determinista reproducible | `quality_v3` (18/18, n=3, $7.92) | medido n=3 |
+| Golden set determinista reproducible | `quality_v3` (18/18, n=3, $7.92); `quality_v4` (7/10, n=1) motivó el evaluador 0.2.8 | medido n=3 · n=1 |
 | Reportes con relleno antes del perfil `decision` | `stats --source report_before` ($2.67, 6 corridas) | observado · líneas no reproducibles |
 | "id inconsistente entre corridas" | — | no verificado |

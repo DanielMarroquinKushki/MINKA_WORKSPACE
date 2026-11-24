@@ -91,8 +91,14 @@ quedamos?" al abrir la sesión responde con el contexto vivo sin modelo.
   duraciones con procedencia (sin marca si están en el repo, `(solo knowledge: archivo:línea)`,
   `⚠ sin fuente`); fechas y ADR de `team/session_log.md` y `team/decisions_log.md` como evidencia
   (nunca en el prompt) con `CONTEXT_STALE_DAYS` (30): `(entrada del <fecha>; verifica en el código)`;
-  "inconsistente con la corrida anterior" solo entre corridas distintas. `evals quality` puntúa sobre el
-  texto sin marcas (`strip_marks`).
+  "inconsistente con la corrida anterior" solo entre corridas distintas. `evals quality` puntúa la
+  respuesta cruda (`Orchestrator.last_raw_result`, antes de las notas de pantalla) y además sin marcas
+  (`strip_marks`, que también quita `⚠ no existe`, `⚠ línea fuera de rango`, `Búsqueda sobre…`,
+  "Respuesta acotada…" y `[fuera del stack: N coincidencias]`).
+- **Evals quality (0.2.8, `core/evaluator/quality_evals.py`)**: existence toma el Sí/No inicial como
+  afirmación antes que la prosa; count parsea una línea `Total: N` y solo sin ella cuenta enteros sueltos;
+  consistency compara valores solo en citas del anchor resuelto (las de apoyo van al Jaccard). Con
+  `--runs 1` un no evaluable no se tapa con otras corridas. Límites en `CHANGELOG.md` → 0.2.8.
 - **Búsqueda fuera del stack (0.2.7, `search_tools.py`)**: `grep_code`/`find_usages` con un nombre literal, glob
   del stack y 0 coincidencias recorren una vez `EXTRA_SEARCH_GLOBS` (`serverless.yml`, `*.yml`, `*.yaml`,
   `Makefile`, `*.sh`; `*.json` opcional por proyecto) saltando `EXTRA_SEARCH_SKIP` + `EXCLUDE_PATTERNS`

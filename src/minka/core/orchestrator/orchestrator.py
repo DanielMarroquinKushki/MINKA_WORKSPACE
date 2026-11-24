@@ -74,6 +74,9 @@ class Orchestrator:
         self.last_plan: list[str] = []
         self.fix_loop_iters: int = 0
         self.last_run_record: dict = {}
+        # Respuesta ANTES de las notas de pantalla ("Búsqueda sobre", "respuesta acotada"); la puntúa
+        # `evals quality` (quality_evals.default_runner). Vacía si la corrida no llegó a un agente.
+        self.last_raw_result: str = ""
         # Router (core/orchestrator/router.py): decisión del último run y turnos de
         # la sesión (pedido recortado + agentes) para estado y seguimientos.
         self.last_reason: str | None = None
@@ -608,6 +611,7 @@ class Orchestrator:
         self._record_usage(agent)
         useful = router.is_useful_result(result) and not self._agent_failed(agent)
         result = self._record_turn(request, [name], useful, result)
+        self.last_raw_result = result
         # Solo para mostrar (perfil breve, ramas): no va a la memoria ni al modelo; nada en un fallo.
         return response_profile.with_bounded_note(self._with_branch_note(result), self.last_profile) if useful else result
 
@@ -639,6 +643,7 @@ class Orchestrator:
         self.last_exit_code = None
         self.last_plan = []
         self.fix_loop_iters = 0
+        self.last_raw_result = ""
         self.last_profile = response_profile.PROFILE_FULL
         self.last_ends_with_offer = False
         self.last_closings_removed = 0
@@ -981,6 +986,7 @@ class Orchestrator:
         # Plan de 2+ pasos con TTY: solo se muestra el último paso; lo demás queda en /detalle.
         if len(plan) > 1 and self.hide_investigation:
             final = self._hide_steps(final, plan, request)
+        self.last_raw_result = final
         # Las notas "Búsqueda sobre:" y "respuesta acotada" son solo para mostrar: no van a la memoria ni al modelo.
         final = response_profile.with_bounded_note(self._with_branch_note(final), self.last_profile)
 

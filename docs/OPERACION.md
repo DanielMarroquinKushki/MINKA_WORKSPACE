@@ -74,6 +74,12 @@ de día; logs y feedback por línea, según su `ts`). `baseline_v3.json` nunca e
    archivo, 3 por archivo, 20 en total, 160 caracteres, redactado. `EXTRA_SEARCH_GLOBS = ()` la apaga. La
    nota `Búsqueda sobre` muestra `archivos: *.go, *.yml…` y `no se buscó en YAML/config` cuando la respuesta
    niega un nombre de infraestructura sin haber recorrido YAML. Nada va al modelo ni a la memoria.
+0e. Evals quality (0.2.8): `minka evals quality` puntúa la respuesta cruda (`Orchestrator.last_raw_result`,
+   antes de las notas `Búsqueda sobre` y `Respuesta acotada`) y `strip_marks` quita además `⚠ no existe`,
+   `⚠ línea fuera de rango` y `[fuera del stack: N coincidencias]`. existence toma el Sí/No inicial como
+   afirmación; count lee una línea `Total: N` (los casos count del proyecto la piden); consistency compara
+   valores solo en citas del anchor. Con `--runs 1` un no evaluable no se tapa: usa `--runs 3` para la
+   línea base. Un `caducado` por símbolo retirado del repo se retira o redefine (`--refresh` no aplica).
 1. `minka stats --day` (o `--month`). Mira primero **rutas del router**: `info_direct` es una
    llamada directa a architecture (barata); `llm` pasa por el planner y suele encadenar pasos.
    Si la proporción de `llm` subió, revisa qué pedidos lo provocan (`minka trace --last` con la
@@ -184,6 +190,10 @@ ejecutado en ninguna máquina: solo se validó la sintaxis con `plutil -lint`.
   completas; el ejemplo `'*.go'` del schema sigue sesgando al modelo y no se tocó por `prompt_hash`; sin
   ripgrep real en la máquina de desarrollo (tests con rg en skip); `*.json` es opcional; latencia de la pasada
   extra en repos grandes no medida.
+- Evaluador 0.2.8: el efecto de `[fuera del stack: N]` en count está inferido (un entero más si N ≠ la
+  respuesta), no medido; el desglose del modelo sigue ocurriendo y sin línea Total deja el caso no
+  evaluable; los valores de consistencia se agrupan por línea y se comparan por cita escrita; el set de
+  oro se ajustó mirando los fallos de `quality_v4`; sin corrida real con modelo tras el arreglo.
 - Paso 12b (0.2.5): medidor pasivo con muestra pequeña (semana 45: 125 corridas; 46: 18; 47: 2). Solo
   10 de 112 negaciones guardadas eran evaluables con el patrón estricto (1 refutada); la precisión de las
   refutadas no se verificó a mano. `/bien` y `/mal` provienen de un solo usuario. La comprobación de

@@ -1,13 +1,14 @@
 """quality_evals — `minka evals quality`: golden set por proyecto con verificación determinista.
 
 Cada caso (`regression_evals.EvalCase`) tiene un `type`:
-  existence    ¿existe X en el código? → la afirmación de la respuesta se compara con `git grep`.
+  existence    ¿existe X en el código? → "Sí"/"No" al inicio, o la afirmación de la prosa, vs `git grep`.
   location     ¿dónde está X? → alguna cita archivo:línea apunta al archivo esperado y el símbolo
                está a ≤ SYMBOL_WINDOW líneas (core/tools/analysis/citations.py).
-  count        ¿cuántos X hay? → el número de la respuesta vs el conteo real de `git grep`.
+  count        ¿cuántos X hay? → la línea "Total: N" (o el único entero suelto) vs el conteo real de `git grep`.
   absence      debe decir que no encontró ("[NO ENCONTRADO EN CÓDIGO]", "no hay decisión registrada"…).
   consistency  n corridas: mismo conjunto de archivos citados.
   legacy       los casos antiguos: `keyword_coverage` sobre `must_mention`.
+Se puntúa la respuesta CRUDA (`Orchestrator.last_raw_result`, sin notas de pantalla) tras `strip_marks`.
 Sin juez LLM. Si la afirmación no se puede interpretar con confianza, el caso es "no evaluable"
 (no cuenta como acierto ni como fallo). `repo_commit` (location y consistency) se valida a $0 contra
 el código vivo antes de gastar: si el esperado ya no se sostiene, el caso queda "caducado".
@@ -42,6 +43,10 @@ DEFAULT_ROUTE_COST = {"info_direct": 0.135, "llm": 0.385, "forced": 0.196, "othe
 ABSENCE_PHRASES = ("[NO ENCONTRADO", "no hay decisión registrada", "no existe", "no se encontr", "no encontr", "no hay ")
 _NEGATION_RE = re.compile(r"\bno (existe|hay|se encontr|encontr|aparece|está|esta definid)", re.IGNORECASE)
 _INT_RE = re.compile(r"(?<![\w:.])(\d{1,5})(?![\w.])")
+# existence: "Sí"/"No" al inicio (con o sin tilde, con signos o negrita) vale como afirmación antes que la prosa.
+_YESNO_RE = re.compile(r"^[\s*_#>¡¿\"'`-]*(s[ií]|no)\b", re.IGNORECASE)
+# count: una línea "Total: N" decide antes que el conteo de enteros sueltos.
+_TOTAL_RE = re.compile(r"^[\s*_>-]*total[\s*_]*[:=][\s*_]*(\d{1,5})\b", re.IGNORECASE | re.MULTILINE)
 
 VERDICT_OK, VERDICT_FAIL, VERDICT_NA = "acierto", "fallo", "no_evaluable"
 STATE_OK, STATE_STALE, STATE_UNREVIEWED, STATE_SKIPPED = "ok", "caducado", "sin_revisar", "omitido_por_tope"
@@ -265,7 +270,10 @@ def score(case: EvalCase, output: str, repos: dict) -> RunResult:
         negated = bool(_NEGATION_RE.search(output)) or "[NO ENCONTRADO" in output.upper()
         term = exp.get("term") or exp["grep"]
         affirmed = bool(cited) or re.search(re.escape(term), output, re.IGNORECASE) is not None
-        if negated and not cited:
+        yesno = _YESNO_RE.match(output.lstrip())
+        if yesno:
+            claim = yesno.group(1).lower() != "no"
+        elif negated and not cited:
             claim = False
         elif affirmed and not negated:
             claim = True
@@ -284,8 +292,9 @@ def score(case: EvalCase, output: str, repos: dict) -> RunResult:
         return RunResult(VERDICT_FAIL, note="ninguna cita apunta al archivo esperado", cited_files=files)
     if case.type == "count":
         total = sum(_git_grep(root, exp["grep"], fixed=bool(exp.get("fixed")))[0] for _, root in _repo_for(case, roots))
+        totals = sorted({int(n) for n in _TOTAL_RE.findall(output)})
         clean = cit.CITATION_RE.sub(" ", output)
-        nums = sorted({int(n) for n in _INT_RE.findall(clean)})
+        nums = totals if len(totals) == 1 else sorted({int(n) for n in _INT_RE.findall(clean)})
         if len(nums) != 1:
             return RunResult(VERDICT_NA, note=f"{len(nums)} números candidatos, se esperaba 1", cited_files=files)
         ok = abs(nums[0] - total) <= int(exp.get("tolerance", 0))
@@ -341,9 +350,18 @@ def _mean_jaccard(sets: list[frozenset]) -> float | None:
     return round(sum((len(a & b) / len(a | b)) if a | b else 1.0 for a, b in pairs) / len(pairs), 3)
 
 
+def _cite_in_anchor(cite: str, targets: list[str], index: "cit.RepoIndex") -> bool:
+    """¿La cita (archivo[:línea]) apunta a uno de los anchor resueltos (rutas reales)?"""
+    m = cit.CITATION_RE.match(cite)
+    if not m:
+        return False
+    status, matches = index.resolve(m.group(1))
+    return status == cit.STATUS_OK and bool(matches) and str(matches[0][1]) in targets
+
+
 def consolidate_consistency(case: EvalCase, runs: list[RunResult], repos: dict) -> CaseResult:
-    """Acierta si TODAS las corridas efectivas citan todos los anchor y ninguna cita repite valores
-    distintos. Los archivos de apoyo solo se reportan (Jaccard medio)."""
+    """Acierta si TODAS las corridas efectivas citan todos los anchor y ninguna cita DEL ANCHOR repite
+    valores distintos. Las citas de archivos de apoyo solo entran al Jaccard informativo."""
     cr = CaseResult(case.id, case.type, runs=runs)
     effective = [r for r in runs if r.verdict != VERDICT_NA and r.cited_real]
     cr.support_jaccard = _mean_jaccard([frozenset(r.cited_real) for r in effective])
@@ -373,10 +391,11 @@ def consolidate_consistency(case: EvalCase, runs: list[RunResult], repos: dict) 
         cr.verdict, cr.unstable = VERDICT_FAIL, True
         cr.reason = f"anchor ausente en corrida(s) {', '.join(map(str, failed))}"
         return cr
+    index = cit.RepoIndex({a: str(r) for a, r in roots.items()})
     seen: dict[str, list[str]] = {}
     for r in effective:
         for cite, vals in r.values.items():
-            if not vals:
+            if not vals or not _cite_in_anchor(cite, targets, index):
                 continue
             if cite in seen and seen[cite] != vals:
                 cr.verdict, cr.unstable = VERDICT_FAIL, True
@@ -444,7 +463,9 @@ def default_runner(case: EvalCase) -> tuple[str, float, str | None]:
         else:
             os.environ[SOURCE_ENV] = previous
     record = getattr(orch, "last_run_record", None) or {}
-    return output or "", float(record.get("cost_usd") or 0.0), record.get("router")
+    # Se puntúa la respuesta cruda (sin "Búsqueda sobre" ni "respuesta acotada"); strip_marks queda de defensa.
+    raw = getattr(orch, "last_raw_result", "") or ""
+    return raw or output or "", float(record.get("cost_usd") or 0.0), record.get("router")
 
 
 def evaluate(

@@ -20,7 +20,10 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
+from minka.core.orchestrator.citation_check import MARK_MISSING, MARK_RANGE
+from minka.core.orchestrator.response_profile import BOUNDED_NOTE
 from minka.core.tools.analysis import citations as cit
+from minka.core.tools.filesystem.search_tools import EXTRA_HEADER
 
 MARK_UNSUPPORTED = "⚠ sin respaldo"
 MARK_DOC = "(doc"
@@ -81,11 +84,17 @@ _NUMBER_RES = (
         ),
     ),
 )
-# Marcas que añade este verificador al final de la línea; `strip_marks` las quita (evals quality).
+# Marcas que añade este verificador al final de la línea, marcas de citation_check y notas de pantalla
+# del orquestador ("Búsqueda sobre", "respuesta acotada") y de search_tools ("[fuera del stack: N]");
+# `strip_marks` las quita (evals quality puntúa la respuesta cruda; esto es la defensa si alguna llega).
 _MARKS_RE = re.compile(
     r"\s*(?:" + "|".join(re.escape(m) for m in (MARK_NO_SOURCE, MARK_RISK_MISSING, MARK_UNSUPPORTED, MARK_INCONSISTENT))
     + r")[^\n]*|\s*\((?:solo knowledge|doc|inferido sin herramienta|depende de runtime|entrada del)[^)\n]*\)"
     + r"|\s*⚠ símbolo (?:a \d+ líneas|no está en el archivo)"
+    + r"|\s*(?:" + "|".join(re.escape(m) for m in (MARK_MISSING, MARK_RANGE)) + r")"
+    + r"|\s*_?Búsqueda sobre:[^\n]*"
+    + r"|\s*" + re.escape(BOUNDED_NOTE)
+    + r"|\s*" + re.escape(EXTRA_HEADER).replace(re.escape("{n}"), r"\d+")
 )
 
 

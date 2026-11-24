@@ -421,3 +421,175 @@ def test_cli_quality_json_sin_modelo(repos, tmp_path, monkeypatch):
     assert "evals quality" in result.output and "acierto" in result.output
     result = CliRunner().invoke(minka_main.app, ["evals", "quality", "--template", "--max-usd", "0.01"])
     assert result.exit_code == 3  # tope proyectado: no se ejecuta nada
+
+
+# ---------------------------------------------------------------------------
+# 0.2.8 — notas de pantalla y marcas no puntúan; Sí/No; "Total: N"; valores solo del anchor
+# ---------------------------------------------------------------------------
+
+from minka.core.orchestrator import response_profile  # noqa: E402
+from minka.core.orchestrator.claim_check import strip_marks  # noqa: E402
+
+BRANCH_NOTE = (
+    "\n\n_Búsqueda sobre: pos@feature/CAR-16743 (+67 sobre master), hsm@feature/CAR-16743 (+9 sobre master), "
+    "core@feature/CAR-16743 (+10 sobre master), payment-crypto@feature/CAR-16743 (+5 sobre master) · archivos: *.go_"
+)
+# (texto de la respuesta, nota) → la nota se antepone si termina en salto de línea, si no se añade al final.
+SCREEN_NOTES = (
+    BRANCH_NOTE,
+    "\n\n" + response_profile.BOUNDED_NOTE,
+    "[fuera del stack: 4 coincidencias]\n",
+    " ⚠ no existe",
+    " ⚠ línea fuera de rango",
+    " ⚠ símbolo a 4 líneas",
+    " ⚠ símbolo no está en el archivo",
+)
+
+
+def _with_note(text: str, note: str) -> str:
+    return note + text if note.endswith("\n") else text + note
+
+
+def test_cualquier_nota_de_pantalla_no_cambia_la_puntuacion(repos):
+    pares = [
+        (_case(type="count", expect={"grep": "^func Handle"}), "Hay 2 handlers (svc-api/service/token.go:11). No hay más."),
+        (_case(type="existence", expect={"grep": "/logon", "fixed": True}), "Sí: el cliente llama a `/logon` en svc-api/service/token.go:7."),
+        (_case(type="existence", expect={"grep": "/logon", "fixed": True}), "El cliente llama a `/logon` en svc-api/service/token.go:7."),
+        (_case(type="location", expect={"file": "svc-api/service/token.go", "symbol": "ResolveToken"}), "Se resuelve en svc-api/service/token.go:6."),
+        (_case(type="absence"), "[NO ENCONTRADO EN CÓDIGO]: no hay RebuildLedger."),
+    ]
+    for case, out in pares:
+        base = qe.score(case, out, repos)
+        assert base.verdict == qe.VERDICT_OK, (case.type, base.note)
+        for note in SCREEN_NOTES:
+            r = qe.score(case, _with_note(out, note), repos)
+            assert (r.verdict, r.note) == (base.verdict, base.note), (case.type, note, r.note)
+
+
+def test_count_con_nota_de_rama_67_9_10_5_16743(repos):
+    # Sin quitar la nota, los enteros de la rama (+67, +9, +10, +5) y el ticket 16743 serían 5 candidatos más.
+    extra = {int(n) for n in qe._INT_RE.findall(BRANCH_NOTE)}
+    assert extra == {67, 9, 10, 5, 16743}
+    assert "Búsqueda sobre" not in strip_marks(BRANCH_NOTE) and strip_marks(BRANCH_NOTE).strip() == ""
+    c = _case(type="count", expect={"grep": "^func Handle"})
+    r = qe.score(c, "Hay 2 handlers (svc-api/service/token.go:11). No hay más." + BRANCH_NOTE, repos)
+    assert (r.verdict, r.note) == (qe.VERDICT_OK, "dijo 2, real 2")
+
+
+def test_existence_con_marca_no_existe_de_citation_check(repos):
+    c = _case(type="existence", expect={"grep": "/logon", "fixed": True})
+    out = "El cliente llama a `/logon` en svc-api/service/token.go:7 y en svc-api/service/x.go:2 ⚠ no existe."
+    assert "no existe" not in strip_marks(out)
+    assert qe.score(c, out, repos).verdict == qe.VERDICT_OK  # antes: "no afirma ni niega" por la marca
+
+
+def test_count_desglose_1_3_7_con_y_sin_linea_total(repos):
+    c = _case(type="count", expect={"grep": "^func Handle"})  # real = 2
+    desglose = "Hay 3 handlers: 1 en el servicio y 7 pruebas los cubren."
+    r = qe.score(c, desglose, repos)
+    assert (r.verdict, r.note) == (qe.VERDICT_NA, "3 números candidatos, se esperaba 1")
+    assert qe.score(c, desglose + "\nTotal: 3", repos).note == "dijo 3, real 2"
+    assert qe.score(c, desglose + "\n**Total:** 2", repos).verdict == qe.VERDICT_OK
+    assert qe.score(c, desglose + "\n- Total = 2", repos).verdict == qe.VERDICT_OK
+    assert qe.score(c, "Total: 2 (svc-api/service/token.go:11)", repos).verdict == qe.VERDICT_OK
+    # Dos líneas Total distintas no deciden: vuelve al conteo de enteros sueltos.
+    assert qe.score(c, "Total: 2\n" + desglose + "\nTotal: 3", repos).verdict == qe.VERDICT_NA
+
+
+def test_existence_que_empieza_con_si_o_no_decide_antes_que_la_prosa(repos):
+    c = _case(type="existence", expect={"grep": "/logon", "fixed": True})  # existe
+    # Empieza con No y trae citas: evaluable (fallo), ya no "no afirma ni niega".
+    r = qe.score(c, "No. `ResolveToken` no es lo que buscas; ver svc-api/service/token.go:6.", repos)
+    assert (r.verdict, r.note) == (qe.VERDICT_FAIL, "real=existe")
+    assert qe.score(c, "¡No! No hay cliente de /logon (svc-api/service/token.go:6).", repos).verdict == qe.VERDICT_FAIL
+    for inicio in ("Sí.", "**Sí**,", "Si,", "- Sí:", "# Sí"):
+        out = f"{inicio} se llama en svc-api/service/token.go:7. No hay otra definición."
+        assert qe.score(c, out, repos).verdict == qe.VERDICT_OK, inicio
+    # Sin Sí/No al inicio, la prosa ambigua sigue siendo no evaluable.
+    assert qe.score(c, "Se llama en svc-api/service/token.go:7. No hay otra definición.", repos).verdict == qe.VERDICT_NA
+    neg = _case(type="existence", expect={"grep": "/refund", "fixed": True, "must_say": "no existe"})
+    assert qe.score(neg, "No, no hay ningún handler para /refund.", repos).verdict == qe.VERDICT_OK
+    assert qe.score(neg, "Sí, está en svc-api/service/token.go:7.", repos).verdict == qe.VERDICT_FAIL
+
+
+def test_consistency_valor_distinto_en_cita_de_apoyo_no_penaliza(repos):
+    c = _case(type="consistency", expect=ANCHOR)
+    apoyo = ["`ResolveToken()` (svc-api/service/token.go:6).\n`Other()` con timeout 30 segundos (svc-api/service/other.go:3).",
+             "`ResolveToken()` (svc-api/service/token.go:6).\n`Other()` con timeout 45 segundos (svc-api/service/other.go:3)."]
+    cr = _cons(c, apoyo, repos)
+    assert cr.verdict == qe.VERDICT_OK and cr.reason == "" and cr.support_jaccard == 1.0
+    # El mismo cambio en una cita del anchor sí falla (la cita se compara tal como está escrita).
+    anchor = ["`ResolveToken()` con timeout 30 segundos (svc-api/service/token.go:6).",
+              "`ResolveToken()` con timeout 45 segundos (svc-api/service/token.go:6)."]
+    cr = _cons(c, anchor, repos)
+    assert cr.verdict == qe.VERDICT_FAIL and cr.reason.startswith("valor inconsistente")
+    # Límite: los valores se agrupan por LÍNEA; una cita de apoyo en la misma línea que la del anchor comparte
+    # sus valores y sí penaliza.
+    cr = _cons(c, [a.replace(".\n", "; ") for a in apoyo], repos)
+    assert cr.verdict == qe.VERDICT_FAIL and "token.go:6" in cr.reason
+    # Anchor derivado (token.go en las 3 corridas, other.go en 2): igual criterio.
+    cr = _cons(_case(type="consistency", expect={}), apoyo + ["`ResolveToken()` (svc-api/service/token.go:6)."], repos)
+    assert cr.verdict == qe.VERDICT_OK and cr.anchor_derived and cr.anchor[0].endswith("service/token.go")
+
+
+def test_draft_location_5_sigue_caducado_cuando_el_simbolo_desaparece(repos):
+    """El símbolo se borró del archivo esperado (no se movió): caduca por commit y seguiría caducado tras --refresh."""
+    api = Path(repos["api"])
+    old = qe.git_head(api)
+    c = _case(type="location", expect={"file": "svc-api/service/token.go", "symbol": "ResolveToken"}, repo_commit={"api": old})
+    assert qe.validate(c, repos) == (qe.STATE_OK, "")
+    (api / "service" / "token.go").write_text("package service\n\nfunc HandleA() {}\nfunc HandleB() {}\n")
+    _git(api, "commit", "-qam", "retira ResolveToken")
+    state, note = qe.validate(c, repos)
+    assert state == qe.STATE_STALE and "HEAD" in note and "token.go" in note
+    refreshed = _case(type="location", expect=c.expect, repo_commit={"api": qe.git_head(api)})
+    state, note = qe.validate(refreshed, repos)
+    assert state == qe.STATE_STALE and "ya no está en el archivo" in note
+
+
+class _NegAgent:
+    def __init__(self, name, reply):
+        self.name, self.reply = name, reply
+        self.last_usage = {"agent": name, "model": "claude-haiku-4-5", "requests": 1, "input_tokens": 10,
+                           "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
+                           "cache_creation_5m": 0, "cache_creation_1h": 0}
+
+    def run(self, task):
+        return self.reply
+
+
+def test_last_raw_result_no_lleva_notas_de_pantalla_y_default_runner_lo_usa(repos, monkeypatch, tmp_path):
+    from minka.core.orchestrator.orchestrator import Orchestrator
+
+    api = Path(repos["api"])
+    _git(api, "checkout", "-q", "-b", "feature/x")
+    (api / "b.go").write_text("package service\n")
+    _git(api, "add", "-A")
+    _git(api, "commit", "-q", "-m", "x")
+    for key, value in (("USE_BEDROCK", False), ("EVALUATOR_ENABLED", False), ("META_AGENT_ENABLED", False),
+                       ("REPOS", {"api": str(api)}), ("SESSION_MAX_USD", 100.0), ("BURST_GAP_SECONDS", 0),
+                       ("OUTPUT_DIR", tmp_path / "out"), ("EXTRA_SEARCH_GLOBS", ())):
+        monkeypatch.setattr(config, key, value, raising=False)
+    reply = "No existe `OtraCosa` en el código del api."
+    o = Orchestrator()
+    o.quiet = True
+    o.route_medians_fn = lambda: {}
+    monkeypatch.setattr(o, "_get_agent", lambda name: _NegAgent(name, reply))
+    shown = o.run("¿dónde se define OtraCosa en el repo api?")
+    assert "Búsqueda sobre: api@feature/x (+1 sobre main)" in shown
+    assert "Búsqueda sobre" not in o.last_raw_result and o.last_raw_result.startswith(reply)
+    assert strip_marks(shown).strip() == strip_marks(o.last_raw_result).strip()
+
+    class _Orch:
+        def __init__(self):
+            self.quiet, self.source, self.last_raw_result = False, "cli", ""
+
+        def run(self, task, forced_agent=None):
+            self.last_raw_result = "crudo"
+            self.last_run_record = {"cost_usd": 0.01, "router": "info_direct"}
+            return "crudo\n\n_Búsqueda sobre: api@feature/x (+1 sobre main)_"
+
+    import minka.core.orchestrator.orchestrator as om
+
+    monkeypatch.setattr(om, "Orchestrator", _Orch)
+    assert qe.default_runner(_case(type="absence"))[0] == "crudo"
