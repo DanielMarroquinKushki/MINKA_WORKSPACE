@@ -495,10 +495,12 @@ class Orchestrator:
 
     def _save_state(self, task, plan, results, completed, fix_loop_ran) -> None:
         """Persiste el progreso del run. Best-effort: nunca rompe el flujo."""
+        if getattr(config, "PRIVATE_MODE", False):
+            return  # modo privado: la tarea y los resultados no tocan disco (se pierde el resume)
         try:
             path = self._state_path()
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(
+            # Redactado y 0600 en carpeta 0700: lleva la tarea y los resultados completos.
+            payload = security.redact(
                 json.dumps(
                     {
                         "task": task,
@@ -509,9 +511,9 @@ class Orchestrator:
                         "fix_loop_ran": fix_loop_ran,
                     },
                     ensure_ascii=False,
-                ),
-                encoding="utf-8",
-            )
+                )
+            )[0]
+            metrics.write_private(path, payload)
         except Exception:  # noqa: BLE001 — persistencia best-effort
             pass
 
@@ -694,6 +696,12 @@ class Orchestrator:
             removed = 0
         if removed:
             self._announce(retention.rotation_notice(removed, config))
+        try:
+            fb_files, fb_lines = retention.rotate_feedback(config)
+        except Exception:  # noqa: BLE001
+            fb_files = fb_lines = 0
+        if fb_files:
+            self._announce(retention.feedback_rotation_notice(fb_files, fb_lines, config))
         try:
             files, lines = metrics.rotate_runs(config)
         except Exception:  # noqa: BLE001

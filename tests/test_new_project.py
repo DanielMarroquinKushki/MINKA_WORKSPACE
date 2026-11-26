@@ -233,10 +233,10 @@ def test_index_repos_reporta_error_del_indexer(world, monkeypatch):
     monkeypatch.setattr(config, "RAG_ENABLED", True, raising=False)
     from minka.core.tools.rag import indexer
 
-    monkeypatch.setattr(indexer, "index_repos", lambda cfg, only_changed=True: {"error": "sin chromadb"})
+    monkeypatch.setattr(indexer, "index_repos", lambda cfg, only_changed=True, **kw: {"error": "sin chromadb"})
     result = _run(["--index-repos"])
     assert result.exit_code == 1 and "no se completó" in result.output and "completado." not in result.output
-    monkeypatch.setattr(indexer, "index_repos", lambda cfg, only_changed=True: {"files": 2, "chunks": 5, "errors": 0, "repos": {}})
+    monkeypatch.setattr(indexer, "index_repos", lambda cfg, only_changed=True, **kw: {"files": 2, "chunks": 5, "errors": 0, "repos": {}})
     result = _run(["--index-repos"])
     assert result.exit_code == 0 and "Indexado de código completado" in result.output
 

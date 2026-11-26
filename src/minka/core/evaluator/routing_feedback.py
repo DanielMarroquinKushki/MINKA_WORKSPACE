@@ -80,10 +80,17 @@ def parse_command(rest: str) -> tuple[str | None, str]:
     return expected, note[:NOTE_MAX_CHARS]
 
 
+def _private() -> bool:
+    """MINKA_PRIVATE=1: solo el sha del pedido y nota vacía."""
+    from minka.config_loader import config
+
+    return bool(getattr(config, "PRIVATE_MODE", False))
+
+
 def request_fields(request: str) -> dict:
     """Pedido normalizado y redactado, o solo su hash si es largo."""
     norm = security.redact(router._normalize(request or ""))[0]
-    if len(norm) <= REQUEST_MAX_CHARS:
+    if len(norm) <= REQUEST_MAX_CHARS and not _private():
         return {"request_norm": norm, "request_sha": None}
     return {"request_norm": None, "request_sha": hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]}
 
@@ -99,7 +106,7 @@ def build_entry(record: dict, request: str, expected: str | None, note: str, pro
         "plan": list(record.get("plan") or []),
         **request_fields(request),
         "expected": normalize_agent(expected),
-        "note": (note or "")[:NOTE_MAX_CHARS],
+        "note": "" if _private() else (note or "")[:NOTE_MAX_CHARS],
     }
 
 
@@ -133,7 +140,7 @@ def write_response_feedback(cfg, record: dict, verdict: str, note: str) -> tuple
     path = response_feedback_path(cfg)
     if path is None:
         raise ValueError("no hay proyecto activo")
-    clean = security.redact((note or "").strip())[0][:NOTE_MAX_CHARS]
+    clean = "" if _private() else security.redact((note or "").strip())[0][:NOTE_MAX_CHARS]
     entry = {
         "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "run_id": record.get("run_id"),

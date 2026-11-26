@@ -275,6 +275,30 @@ def run_checks(cfg, *, sso_cache_dir: Path | None = None, now: datetime | None =
             critical=False,
         )
     )
+    # Estado de corrida huérfano (output/state/current_run.json lleva la tarea y los resultados): aviso;
+    # se borra solo con `minka doctor --limpiar`.
+    orphan = orphan_state(cfg, now=now)
+    checks.append(
+        Check(
+            "Estado de corrida",
+            orphan is None,
+            "sin current_run.json huérfano" if orphan is None else f"current_run.json con más de {ORPHAN_STATE_DAYS} día(s)",
+            "Contiene la tarea y los resultados de una corrida interrumpida: bórralo con `minka doctor --limpiar`.",
+            critical=False,
+        )
+    )
+    checks.append(
+        Check(
+            "Modo privado",
+            True,
+            "activo (MINKA_PRIVATE=1): sin texto de tareas ni respuestas en disco"
+            if getattr(cfg, "PRIVATE_MODE", False)
+            else "inactivo: agent_runs.jsonl guarda la tarea y 500 caracteres de la respuesta (ver docs/SEGURIDAD.md)",
+            "",
+            critical=False,
+            optional=not getattr(cfg, "PRIVATE_MODE", False),
+        )
+    )
     # Salud de los últimos 7 días (core/health.py): umbrales HEALTH_*; aviso, nunca bloquea; con menos de
     # HEALTH_MIN_N registros dice "sin datos suficientes".
     try:
@@ -288,26 +312,91 @@ def run_checks(cfg, *, sso_cache_dir: Path | None = None, now: datetime | None =
     return checks
 
 
+DATA_SUBDIRS = ("metrics", "logs", "trace", "state", "receipts", "knowledge_draft")
+ORPHAN_STATE_DAYS = 1
+
+
 def loose_permissions(cfg) -> list[str]:
-    """Rutas (relativas a OUTPUT_DIR o PROJECTS_DIR) de archivos de datos con bits de grupo/otros."""
+    """Rutas (relativas a OUTPUT_DIR, PROJECTS_DIR o DATA_DIR) de archivos de datos con bits de grupo/otros:
+    métricas, logs, trazas, estado, recibos, knowledge_draft, evals/*.json(l) de cada proyecto y `.chromadb`
+    (ahí también los directorios)."""
     out: list[str] = []
     output = Path(getattr(cfg, "OUTPUT_DIR", "."))
+    data = Path(getattr(cfg, "DATA_DIR", output.parent))
     projects = Path(getattr(cfg, "PROJECTS_DIR", output / "no-projects"))
+    chroma = Path(getattr(cfg, "CHROMA_PATH", data / ".chromadb"))
     candidates: list[tuple[Path, Path]] = []
-    for sub in ("metrics", "logs", "trace"):
+    for sub in DATA_SUBDIRS:
         base = output / sub
         if base.is_dir():
             candidates += [(p, output) for p in base.rglob("*") if p.is_file()]
     if projects.is_dir():
-        candidates += [(p, projects) for p in projects.glob("*/evals/*_feedback.jsonl") if p.is_file()]
-        candidates += [(p, projects) for p in projects.glob("*/evals/routing_cases.draft.json") if p.is_file()]
+        candidates += [(p, projects) for p in projects.glob("*/evals/*.json") if p.is_file()]
+        candidates += [(p, projects) for p in projects.glob("*/evals/*.jsonl") if p.is_file()]
+    if chroma.is_dir():
+        candidates += [(p, data) for p in [chroma, *chroma.rglob("*")]]
     for p, root in candidates:
         try:
             if p.stat().st_mode & 0o077:
                 out.append(p.relative_to(root).as_posix())
-        except OSError:
+        except (OSError, ValueError):
             continue
     return out
+
+
+def state_path(cfg) -> Path:
+    return Path(getattr(cfg, "OUTPUT_DIR", ".")) / "state" / "current_run.json"
+
+
+def orphan_state(cfg, now: datetime | None = None) -> Path | None:
+    """current_run.json con más de ORPHAN_STATE_DAYS (una corrida interrumpida lo deja atrás), o None."""
+    path = state_path(cfg)
+    try:
+        if not path.is_file():
+            return None
+        age = (now or datetime.now(timezone.utc)) - datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+    except OSError:
+        return None
+    return path if age.days >= ORPHAN_STATE_DAYS else None
+
+
+def clean_orphan_state(cfg, now: datetime | None = None) -> bool:
+    """`minka doctor --limpiar`: borra el current_run.json huérfano. True si borró algo."""
+    path = orphan_state(cfg, now=now)
+    if path is None:
+        return False
+    try:
+        path.unlink()
+    except OSError:
+        return False
+    return True
+
+
+def private_report(cfg) -> list[str]:
+    """`minka doctor --privado`: líneas sobre el modo privado y qué de knowledge/team/ hay indexado en
+    `.chromadb` (solo rutas, nunca contenido)."""
+    lines = [
+        "modo privado: " + ("activo (MINKA_PRIVATE=1)" if getattr(cfg, "PRIVATE_MODE", False) else "inactivo (MINKA_PRIVATE=1 lo activa)"),
+        f"retención: agent_runs {getattr(cfg, 'AGENT_LOG_KEEP_DAYS', '?')} d · copia .1 {getattr(cfg, 'AGENT_LOG_COPY_KEEP_DAYS', '?')} d · "
+        f"feedback {getattr(cfg, 'FEEDBACK_KEEP_DAYS', '?')} d · metrics {getattr(cfg, 'METRICS_KEEP_DAYS', '?')} d",
+    ]
+    if not getattr(cfg, "RAG_ENABLED", False):
+        lines.append("índice .chromadb: RAG apagado, nada indexado por minka")
+        return lines
+    try:
+        from minka.core.tools.rag import indexer
+
+        team = indexer.team_indexed(cfg)
+    except Exception as exc:  # noqa: BLE001 — sin chromadb o índice ilegible: se informa, no se rompe
+        lines.append(f"índice .chromadb: no se pudo leer ({type(exc).__name__})")
+        return lines
+    if not team:
+        lines.append("índice .chromadb: sin archivos de knowledge/team/ indexados")
+    else:
+        lines.append(f"índice .chromadb: {len(team)} archivo(s) de knowledge/team/ indexados (texto de trabajo del equipo):")
+        lines += [f"  - {t}" for t in team]
+        lines.append("  → `minka --index-knowledge --sin-team` los retira del índice (deja copia previa de .chromadb).")
+    return lines
 
 
 def has_critical_failure(checks: list[Check]) -> bool:

@@ -593,8 +593,10 @@ def refresh_commit(config, project: str, case_id: str) -> tuple[bool, str]:
             return False, f"{case_id} es {case.type}: repo_commit solo aplica a {', '.join(COMMIT_TYPES)}"
         targets = _repo_for(case, roots)
         raw["repo_commit"] = {alias: git_head(root) for alias, root in targets if git_head(root)}
+        from minka.core import metrics
+
         raw["review"] = "revisado"
-        path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        metrics.write_private(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
         return True, f"{case_id}: repo_commit → {', '.join(f'{a}@{c}' for a, c in raw['repo_commit'].items())}"
     return False, f"no hay caso {case_id}"
 
@@ -644,8 +646,9 @@ def draft_cases(config, project: str, limit: int = 10) -> tuple[list[dict], str]
     existing = {c.get("id") for c in data.get("cases", [])}
     new = [c for c in drafts if c["id"] not in existing]
     data.setdefault("cases", []).extend(new)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    from minka.core import metrics
+
+    metrics.write_private(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")  # texto de pedidos: 0600
     valid = sum(1 for c in new if c["valid_now"])
     return new, f"{len(new)} borrador(es) escritos en {path} ({valid} se sostienen hoy, {len(new) - valid} no); todos 'sin revisar'"
 

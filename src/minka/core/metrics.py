@@ -188,12 +188,13 @@ def build_run_record(
         "ts": datetime.now(timezone.utc).isoformat(),
         "source": source,
         "project": project,
-        "cwd": cwd,
+        # Modo privado: sin reasoning del planner y cwd reducido a su último componente.
+        "cwd": (os.path.basename(cwd.rstrip("/")) if cwd else cwd) if getattr(config, "PRIVATE_MODE", False) else cwd,
         "router": router,
         "reason": reason,
         "confidence": confidence,
         "planner_error": planner_error,
-        "reasoning": reasoning,
+        "reasoning": None if getattr(config, "PRIVATE_MODE", False) else reasoning,
         "planner_retries": planner_retries,
         "repeated_tool_calls": sum(e["repeated_tool_calls"] for e in per_agent),
         # Agentes que llegaron al tope de vueltas y respondieron con lo recogido.

@@ -1,6 +1,6 @@
 # Estado de minka — qué es, cómo funciona y qué se ha comprobado
 
-Fecha: 2026-11-24 · versión del paquete 0.2.8 (paso 12b + evaluador; última etiqueta publicada `v0.2.4`) · suite: ver `uv run pytest -q`.
+Fecha: 2026-11-25 · versión del paquete 0.2.9 (privacidad; última etiqueta publicada `v0.2.8`) · suite: ver `uv run pytest -q`.
 Todo lo afirmado aquí se verifica en el código (`archivo:línea`), en los tests o en los informes de
 medición (`escaner_final.md`, `escaner_cierre.md`, `escaner_separacion.md`). Lo que no se pudo
 comprobar está marcado **no verificado**. Los ejemplos usan un "proyecto de ejemplo" con repos
@@ -237,6 +237,7 @@ respuesta dice "no existe", "no hay" o `[NO ENCONTRADO` y un repo no está en su
 | Exclusión y redacción en todas las tools de lectura | `tests/test_security.py` (18 tests, repo temporal con los 13 tipos excluidos; cliente falso que obedece un comentario de inyección y la tool lo bloquea) | tests |
 | Voz, decisiones y referencias ADR | `tests/test_voice_decisions.py` (17), medición directa vs cercana: 15 líneas, $0.50 / $0.21 (`stats --source voice_before/voice_after`) | tests · n=2 |
 | Verificador: tools, inferido, runtime, inconsistencia | `tests/test_lote3_verificador.py` (16) | tests |
+| Privacidad (modo privado, permisos, Chroma sin telemetría ni descargas, retención, release con CI en curso) | `tests/test_privacidad.py` (23, sin red; chromadb falso que registra kwargs; conflicto de función de embeddings verificado a mano contra chromadb 1.5.9 en directorios temporales) | tests · n=1 manual |
 | Evals quality (golden set determinista) | `tests/test_quality_evals.py` (36); línea base `quality_v3`: 20 casos, 18 evaluables, 18 aciertos, 2 no evaluables, 0 inestables, `--runs 3`, $7.92 de $12. `quality_v4` (2026-11-19, `--runs 1`, $3.57): 10 evaluables, 7 aciertos, 7 no evaluables, 3 caducados, 1 inestable; diagnóstico y arreglo en 0.2.8 (`CHANGELOG.md`) | medido n=3 · n=1 |
 
 ## 7. Limitaciones
@@ -268,6 +269,12 @@ respuesta dice "no existe", "no hay" o `[NO ENCONTRADO` y un repo no está en su
   500 caracteres. El ejemplo `'*.go'` del schema de `grep_code` sigue sesgando al modelo (83 % de los grep
   guardados) y no se tocó por `prompt_hash`. Sin ripgrep real en la máquina de desarrollo: la pasada del
   stack usa el fallback Python (rg **no verificado** aquí).
+- Privacidad 0.2.9 (`docs/SEGURIDAD.md`): el 0600/0700 no frena a un proceso del mismo usuario, que lee
+  `<DATA_DIR>`, `~/.cache/chroma` y la memoria del proceso; el pedido pasa por la línea de comandos. La copia
+  `.1` ya no conserva lo retirado. `security.redact` cubre solo resultados de tools: knowledge, contexto vivo y
+  decisiones viajan sin redactar (enganche propuesto en CHANGELOG 0.2.9, sin implementar). Telemetría del
+  núcleo Rust de chromadb **no verificado**; la función explícita se probó con chromadb 1.5.9 solo en
+  colecciones vacías temporales (sin indexado real tras el cambio).
 - Evaluador 0.2.8: `evals quality` puntúa `Orchestrator.last_raw_result` (sin notas de pantalla) tras
   `strip_marks`; existence acepta Sí/No inicial, count una línea `Total: N`, consistency compara valores
   solo en citas del anchor. Límites: el efecto de `[fuera del stack: N]` en count está inferido, no

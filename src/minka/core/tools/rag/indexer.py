@@ -22,10 +22,12 @@ que el arranque del agente no dependa de tener chromadb instalado.
 
 import hashlib
 import re
+import shutil
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+from minka.core.tools.rag import chroma_client
 from minka.core.tools.rag.chroma_client import get_client
 
 CHROMA_COLLECTION = "codebase"
@@ -41,11 +43,49 @@ _PATTERNS = [
 ]
 
 
-def get_or_create_collection(client, name: str = CHROMA_COLLECTION):
+TEAM_DIR = "team"  # projects/<p>/knowledge/team/: session_log, decisions_log… (texto de trabajo del equipo)
+
+
+def get_or_create_collection(client, name: str = CHROMA_COLLECTION, allow_download: bool = False):
+    """Colección con la función de embeddings EXPLÍCITA (ONNX local, sin red): chroma_client.embedding_function."""
     return client.get_or_create_collection(
         name=name,
         metadata={"hnsw:space": "cosine"},
+        embedding_function=chroma_client.embedding_function(allow_download=allow_download),
     )
+
+
+def backup_index(config) -> Path | None:
+    """Copia previa de .chromadb (misma carpeta, sufijo .pre_<fecha-hora>, 0700/0600) antes de un reindexado
+    que borra documentos. None si no hay índice."""
+    src = Path(config.CHROMA_PATH)
+    if not src.is_dir():
+        return None
+    dst = src.with_name(f"{src.name}.pre_{datetime.now().strftime('%Y%m%d-%H%M%S')}")
+    shutil.copytree(src, dst)
+    chroma_client.harden_chroma_dir(dst)
+    return dst
+
+
+def is_team_file(path: str | Path) -> bool:
+    return TEAM_DIR in Path(str(path)).parts
+
+
+def team_indexed(config) -> list[str]:
+    """Rutas (relativas a PROJECTS_DIR, sin contenido) de archivos de knowledge/team/ ya indexados."""
+    client = get_client()
+    collection = get_or_create_collection(client, KNOWLEDGE_COLLECTION)
+    got = collection.get(where={"type": "knowledge"}, include=["metadatas"])
+    projects = Path(config.PROJECTS_DIR)
+    out: set[str] = set()
+    for meta in got.get("metadatas") or []:
+        f = (meta or {}).get("file") or ""
+        if is_team_file(f):
+            try:
+                out.add(Path(f).relative_to(projects).as_posix())
+            except ValueError:
+                out.add(Path(f).name)
+    return sorted(out)
 
 
 def _block_patterns() -> tuple:
@@ -244,7 +284,7 @@ def _purge_missing(collection, indexed: dict[str, str], on_disk: set[str]) -> in
 # ---------------------------------------------------------------------------
 
 
-def index_repos(config, only_changed: bool = True) -> dict:
+def index_repos(config, only_changed: bool = True, allow_download: bool = False) -> dict:
     """
     Indexa los archivos .go de los repos configurados (incremental por default).
     Retorna estadísticas: archivos reescritos, chunks, saltados (sin cambios),
@@ -255,8 +295,8 @@ def index_repos(config, only_changed: bool = True) -> dict:
     if not config.RAG_ENABLED:
         return {"error": "RAG_ENABLED=False en config"}
 
-    client = get_client()
-    collection = get_or_create_collection(client)
+    client = get_client(allow_download=allow_download)
+    collection = get_or_create_collection(client, allow_download=allow_download)
 
     stats = {"files": 0, "chunks": 0, "skipped": 0, "purged": 0, "errors": 0, "repos": {}}
 
@@ -325,10 +365,12 @@ def index_repos(config, only_changed: bool = True) -> dict:
             stats[key] += repo_stats[key]
         stats["repos"][repo_name] = repo_stats
 
+    if getattr(config, "CHROMA_PATH", None):
+        chroma_client.harden_chroma_dir(Path(config.CHROMA_PATH))
     return stats
 
 
-def index_knowledge(config, only_changed: bool = True) -> dict:
+def index_knowledge(config, only_changed: bool = True, allow_download: bool = False, skip_team: bool | None = None) -> dict:
     """
     Indexa los .md de conocimiento en la colección `knowledge_docs`
     (incremental por default, misma semántica que index_repos):
@@ -337,15 +379,18 @@ def index_knowledge(config, only_changed: bool = True) -> dict:
         _template)                                           → source="<proyecto>"
     Chunkea por sección Markdown. Upsert por archivo (un batch por archivo).
     Retorna stats: archivos, chunks, saltados, purgados, errores y desglose
-    por source.
+    por source. `skip_team` (default: PRIVATE_MODE) omite knowledge/team/ y purga lo que hubiera de
+    esa carpeta en el índice (stats["team_omitted"]).
     """
     if not config.RAG_ENABLED:
         return {"error": "RAG_ENABLED=False en config"}
+    if skip_team is None:
+        skip_team = bool(getattr(config, "PRIVATE_MODE", False))
 
-    client = get_client()
-    collection = get_or_create_collection(client, KNOWLEDGE_COLLECTION)
+    client = get_client(allow_download=allow_download)
+    collection = get_or_create_collection(client, KNOWLEDGE_COLLECTION, allow_download=allow_download)
 
-    stats = {"files": 0, "chunks": 0, "skipped": 0, "purged": 0, "errors": 0, "sources": {}}
+    stats = {"files": 0, "chunks": 0, "skipped": 0, "purged": 0, "errors": 0, "sources": {}, "team_omitted": 0}
 
     # (source, ruta_raiz) — genérico + un knowledge/ por proyecto detectado.
     roots: list[tuple[str, Path]] = [("generic", Path(config.KNOWLEDGE_DIR))]
@@ -373,6 +418,11 @@ def index_knowledge(config, only_changed: bool = True) -> dict:
         from minka.core import security
 
         md_files = [f for f in root.rglob("*.md") if not security.is_excluded(f)]
+        if skip_team:
+            team = [f for f in md_files if is_team_file(f)]
+            stats["team_omitted"] += len(team)
+            md_files = [f for f in md_files if not is_team_file(f)]
+        # on_disk sin team/ → _purge_missing retira del índice lo que ya hubiera de esa carpeta.
         on_disk = {str(f) for f in md_files}
 
         for md_file in md_files:
@@ -419,6 +469,8 @@ def index_knowledge(config, only_changed: bool = True) -> dict:
             stats[key] += source_stats[key]
         stats["sources"][source] = source_stats
 
+    if getattr(config, "CHROMA_PATH", None):
+        chroma_client.harden_chroma_dir(Path(config.CHROMA_PATH))
     return stats
 
 

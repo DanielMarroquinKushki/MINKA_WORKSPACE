@@ -22,6 +22,12 @@ _DAY_FMT = "%Y-%m-%d"
 EVENT_KINDS = ("route", "turn", "tool", "end")
 
 
+def _private() -> bool:
+    from minka.config_loader import config
+
+    return bool(getattr(config, "PRIVATE_MODE", False))
+
+
 def enabled(cfg) -> bool:
     return bool(getattr(cfg, "TRACE_ENABLED", False))
 
@@ -39,8 +45,11 @@ def _mkdir_private(path: Path) -> None:
 
 
 def _clean(value):
-    """Texto → redactado y acotado; dict/list → recursivo; números y bool tal cual."""
+    """Texto → redactado y acotado; dict/list → recursivo; números y bool tal cual. En modo privado
+    (MINKA_PRIVATE=1) el texto libre se reduce a su tipo y longitud."""
     if isinstance(value, str):
+        if _private():
+            return f"<str:{len(value)}>"
         return security.redact(value[:500])[0]
     if isinstance(value, dict):
         return {str(k): _clean(v) for k, v in value.items()}

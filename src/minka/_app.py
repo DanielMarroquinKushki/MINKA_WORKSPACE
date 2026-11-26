@@ -12,6 +12,7 @@ SOURCE_ENV = f"{APP_NAME.upper()}_SOURCE"
 QUIET_ENV = f"{APP_NAME.upper()}_QUIET"
 # Salida sin renderizar Markdown (equivale a --plain); ver core/render.py.
 PLAIN_ENV = f"{APP_NAME.upper()}_PLAIN"
+PRIVATE_ENV = f"{APP_NAME.upper()}_PRIVATE"  # modo privado: sin texto de tareas ni respuestas en disco
 DIST_NAME = f"{APP_NAME}-workspace"  # nombre de la distribución (pip / uv)
 _INSTALL_PLACEHOLDER = "git+<url-del-repo>"
 

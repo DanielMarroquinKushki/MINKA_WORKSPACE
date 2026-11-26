@@ -14,7 +14,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from minka._app import APP_NAME, DATA_DIR_ENV
+from minka._app import APP_NAME, DATA_DIR_ENV, PRIVATE_ENV
 
 # ---------------------------------------------------------------------------
 # Rutas base
@@ -36,6 +36,13 @@ OUTPUT_DIR = DATA_DIR / "output"
 # deepeval lee esta variable al importarse; el motor lo importa después
 # (core/evaluator/regression_evals.py). En pytest su plugin va desactivado.
 os.environ.setdefault("DEEPEVAL_CACHE_FOLDER", str(DATA_DIR / ".deepeval"))
+# Sin telemetría de deepeval ni descargas de Hugging Face (sentence-transformers/rerank): el modelo de
+# embeddings local ya está en caché tras la primera vez (ver core/tools/rag/chroma_client.py).
+os.environ.setdefault("DEEPEVAL_TELEMETRY_OPT_OUT", "YES")
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+# Modo privado (MINKA_PRIVATE=1, docs/SEGURIDAD.md): en disco solo contadores, ids y hashes; nunca el texto
+# de tareas, pedidos, vistas previas ni notas. No cambia lo que viaja al modelo ni el prompt_hash.
+PRIVATE_MODE = os.getenv(PRIVATE_ENV, "").strip().lower() in ("1", "true", "yes")
 
 # ---------------------------------------------------------------------------
 # Model routing — modelo óptimo por tipo de tarea.
@@ -282,8 +289,12 @@ EVAL_JUDGE_MODEL = os.getenv("EVAL_JUDGE_MODEL", "us.anthropic.claude-3-haiku-20
 # defecto; `--trace` la enciende por corrida. Rotación por días, anunciada al abrir la corrida.
 TRACE_ENABLED = os.getenv("TRACE_ENABLED", "").strip().lower() in ("1", "true", "yes")
 TRACE_KEEP_DAYS = int(os.getenv("TRACE_KEEP_DAYS", "7"))
-# Retención de output/logs/agent_runs.jsonl (no toca las métricas de output/metrics/runs).
-AGENT_LOG_KEEP_DAYS = int(os.getenv("AGENT_LOG_KEEP_DAYS", "30"))
+# Retención de output/logs/agent_runs.jsonl (no toca las métricas de output/metrics/runs): 14 días,
+# 7 en modo privado. La copia agent_runs.jsonl.1 lleva el mismo corte y se borra a los
+# AGENT_LOG_COPY_KEEP_DAYS; evals/*_feedback.jsonl de cada proyecto, FEEDBACK_KEEP_DAYS. Todo con aviso.
+AGENT_LOG_KEEP_DAYS = int(os.getenv("AGENT_LOG_KEEP_DAYS", "7" if PRIVATE_MODE else "14"))
+AGENT_LOG_COPY_KEEP_DAYS = int(os.getenv("AGENT_LOG_COPY_KEEP_DAYS", "14"))
+FEEDBACK_KEEP_DAYS = int(os.getenv("FEEDBACK_KEEP_DAYS", "90"))
 # Retención de output/metrics/runs/<día>.jsonl (archivos completos más viejos que esto se retiran al
 # abrir la primera corrida del proceso, con aviso). Nunca toca output/metrics/baseline_v3.json.
 METRICS_KEEP_DAYS = int(os.getenv("METRICS_KEEP_DAYS", "90"))

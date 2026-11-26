@@ -446,15 +446,18 @@ def build_draft(cfg, project: str, now: datetime | None = None) -> Draft:
 
 
 def write_draft(draft: Draft, out_dir: Path) -> dict[str, Path]:
-    out_dir.mkdir(parents=True, exist_ok=True)
+    """Borrador en output/knowledge_draft/<p>/: describe la arquitectura del repo → 0600 en carpeta 0700."""
+    from minka.core import metrics
+
+    metrics.mkdir_private(out_dir)
     paths = {
         "architecture.md": out_dir / "architecture.md",
         "_sources.json": out_dir / "_sources.json",
         "report.txt": out_dir / "report.txt",
     }
-    paths["architecture.md"].write_text(draft.architecture, encoding="utf-8")
-    paths["_sources.json"].write_text(json.dumps(draft.sources, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    paths["report.txt"].write_text(draft.report, encoding="utf-8")
+    metrics.write_private(paths["architecture.md"], draft.architecture)
+    metrics.write_private(paths["_sources.json"], json.dumps(draft.sources, ensure_ascii=False, indent=2) + "\n")
+    metrics.write_private(paths["report.txt"], draft.report)
     return paths
 
 

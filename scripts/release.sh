@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# release.sh vX.Y.Z [--dry-run]
+# release.sh vX.Y.Z [--dry-run] [--forzar]
 #
 # Prepara una versión SIN tocar el remoto: verifica el repo, construye, crea el tag anotado
 # sobre HEAD, instala desde ese tag en un UV_TOOL_DIR temporal y compara `minka --version`.
@@ -7,6 +7,8 @@
 #
 # --dry-run: corre las verificaciones y el build; no crea el tag ni instala. Un tag ya
 #            existente solo avisa (sirve para el CI).
+# --forzar:  sigue aunque el CI del commit esté en curso (queued/in_progress/pending) o haya
+#            concluido sin éxito ni fallo; NUNCA salta un failure/cancelled.
 # Variables: RELEASE_SKIP_GH=1 salta la consulta del CI (solo para tests y el propio CI, donde
 #            `gh` no tiene sesión); en una publicación real no se usa.
 set -euo pipefail
@@ -18,11 +20,18 @@ die() { echo "✗ $*" >&2; exit 1; }
 ok() { echo "✓ $*"; }
 warn() { echo "⚠ $*" >&2; }
 
-TAG="${1:-}"
+TAG=""
 DRY_RUN=0
-[[ "${2:-}" == "--dry-run" || "${1:-}" == "--dry-run" ]] && DRY_RUN=1
-[[ "$TAG" == "--dry-run" ]] && TAG="${2:-}"
-[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "uso: scripts/release.sh vX.Y.Z [--dry-run]"
+FORCE=0
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=1 ;;
+    --forzar) FORCE=1 ;;
+    v*) TAG="$arg" ;;
+    *) die "uso: scripts/release.sh vX.Y.Z [--dry-run] [--forzar]" ;;
+  esac
+done
+[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "uso: scripts/release.sh vX.Y.Z [--dry-run] [--forzar]"
 VERSION="${TAG#v}"
 
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || die "no es un repositorio git"
@@ -62,7 +71,8 @@ uv lock --check --no-progress >/dev/null 2>&1 || die "uv.lock no corresponde a p
 ok "uv lock --check"
 
 # 6. CI del commit (scripts/ci_status.sh, solo lectura): el ÚLTIMO run manda. failure/cancelled →
-#    error; sin runs, en curso o sin gh → aviso y se sigue.
+#    error siempre; en curso (queued/in_progress/pending) o concluido sin éxito ni fallo → error salvo
+#    --forzar; sin runs o sin gh → solo aviso y se sigue.
 if [[ "${RELEASE_SKIP_GH:-}" == "1" ]]; then
   warn "RELEASE_SKIP_GH=1: no se consultó el CI (solo para tests/CI)"
 else
@@ -73,6 +83,7 @@ else
   case "$CI_EXIT" in
     0) ok "$CI_MSG" ;;
     1) die "$CI_MSG" ;;
+    3) if [[ $FORCE -eq 1 ]]; then warn "$CI_MSG; se sigue por --forzar"; else die "$CI_MSG (usa --forzar para publicar igual)"; fi ;;
     *) warn "$CI_MSG; se sigue" ;;
   esac
 fi

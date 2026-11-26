@@ -12,6 +12,7 @@ Correcciones frente al prompt original:
 - Se registra la sesión en output/logs/.
 """
 
+import hashlib
 import json
 import os
 import sys
@@ -682,15 +683,21 @@ class BaseAgent(ABC):
         try:
             log_dir = self.config.OUTPUT_DIR / "logs"
             log_dir.mkdir(parents=True, exist_ok=True)
-            # Lo que toca disco pasa por la misma redacción que lo que va al modelo.
+            # Lo que toca disco pasa por la misma redacción que lo que va al modelo. En modo privado
+            # (MINKA_PRIVATE=1) solo el hash y la longitud de la tarea, sin vista previa de la respuesta.
             entry = {
                 "ts": datetime.now(timezone.utc).isoformat(),
                 "agent": self.name,
                 "iterations": self.iteration_count,
-                "task": security.redact(task)[0],
-                "result_preview": security.redact(result[:500])[0],
-                "usage": self.last_usage,
             }
+            if getattr(self.config, "PRIVATE_MODE", False):
+                entry["task_sha"] = hashlib.sha256(task.encode("utf-8")).hexdigest()[:16]
+                entry["task_len"] = len(task)
+                entry["result_len"] = len(result)
+            else:
+                entry["task"] = security.redact(task)[0]
+                entry["result_preview"] = security.redact(result[:500])[0]
+            entry["usage"] = self.last_usage
             from minka.core import metrics as _metrics
 
             _metrics.append_private(log_dir / "agent_runs.jsonl", json.dumps(entry, ensure_ascii=False))

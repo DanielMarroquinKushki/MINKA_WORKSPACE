@@ -136,11 +136,11 @@ class ApprovalGate:
                 f"- **Hash (sha256:12):** {content_hash}\n"
                 f"- **Aprobado por:** developer (ApprovalGate)\n"
             )
+            from minka.core import metrics
+
             receipts_dir = Path(self.config.OUTPUT_DIR) / "receipts"
-            receipts_dir.mkdir(parents=True, exist_ok=True)
             path = receipts_dir / f"{date}.md"
             header = "" if path.exists() else f"# Recibos de cambios aprobados — {date}\n"
-            with path.open("a", encoding="utf-8") as fh:
-                fh.write(header + entry)
+            metrics.append_private(path, (header + entry).rstrip("\n"))  # 0600 en carpeta 0700
         except Exception:  # noqa: BLE001 — best-effort, nunca bloquea
             pass

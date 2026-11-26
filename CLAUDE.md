@@ -99,6 +99,13 @@ quedamos?" al abrir la sesión responde con el contexto vivo sin modelo.
   afirmación antes que la prosa; count parsea una línea `Total: N` y solo sin ella cuenta enteros sueltos;
   consistency compara valores solo en citas del anchor resuelto (las de apoyo van al Jaccard). Con
   `--runs 1` un no evaluable no se tapa con otras corridas. Límites en `CHANGELOG.md` → 0.2.8.
+- **Privacidad (0.2.9, `docs/SEGURIDAD.md`)**: `MINKA_PRIVATE=1` deja en disco solo contadores, ids y hashes
+  (sin tarea, vista previa, reasoning, notas ni `current_run.json`; `team/` fuera del índice). Datos 0700/0600
+  también en `.chromadb`, `state`, `receipts`, `evals`, `knowledge_draft`. Chroma sin telemetría, función de
+  embeddings explícita (ONNX local, nombre `default`) y sin descargas salvo `--permitir-descarga`. Retención:
+  agent_runs 14 d (7 privado), copia `.1` con el mismo corte y 14 d, feedback 90 d. `minka doctor --privado`,
+  `--limpiar`; `--index-knowledge --sin-team`. `release.sh` falla con el CI en curso salvo `--forzar`.
+  `redact` solo cubre resultados de tools: knowledge/contexto vivo van sin redactar (decisión pendiente).
 - **Búsqueda fuera del stack (0.2.7, `search_tools.py`)**: `grep_code`/`find_usages` con un nombre literal, glob
   del stack y 0 coincidencias recorren una vez `EXTRA_SEARCH_GLOBS` (`serverless.yml`, `*.yml`, `*.yaml`,
   `Makefile`, `*.sh`; `*.json` opcional por proyecto) saltando `EXTRA_SEARCH_SKIP` + `EXCLUDE_PATTERNS`

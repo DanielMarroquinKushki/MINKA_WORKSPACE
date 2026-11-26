@@ -317,7 +317,9 @@ def test_rotacion_agent_runs_con_copia_y_sin_tocar_metrics(entorno, monkeypatch)
     kept = log.read_text(encoding="utf-8").splitlines()
     assert len(kept) == 3 and kept[-1] == "basura sin ts"
     backup = log.with_name("agent_runs.jsonl.1")
-    assert backup.is_file() and len(backup.read_text(encoding="utf-8").splitlines()) == 5
+    # 0.2.9: la copia .1 lleva el MISMO corte (no conserva lo retirado) y es 0600.
+    assert backup.is_file() and len(backup.read_text(encoding="utf-8").splitlines()) == 3
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600 and stat.S_IMODE(log.stat().st_mode) == 0o600
     assert (runs / "2026-01-01.jsonl").stat().st_mtime_ns == before
     assert retention.rotate_agent_runs(config) == 0  # idempotente
     assert "2 línea(s) con más de 30 días" in retention.rotation_notice(2, config)

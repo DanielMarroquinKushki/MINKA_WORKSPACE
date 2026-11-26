@@ -227,7 +227,8 @@ def _write_json_out(
         payload = {
             "ok": ok,
             "agent": agent,
-            "task": task,
+            # Modo privado: el pedido no se escribe (la respuesta sí: es la salida pedida).
+            "task": None if getattr(config, "PRIVATE_MODE", False) else task,
             "result": result,
             "usage": usage or {},
             "run_id": record.get("run_id"),
@@ -678,6 +679,16 @@ def main(
         "--index-knowledge",
         help="Nivel 4: indexar .md de knowledge en ChromaDB (knowledge_docs).",
     ),
+    permitir_descarga: bool = typer.Option(
+        False,
+        "--permitir-descarga",
+        help="Con --index-*: permite bajar UNA vez el modelo local de embeddings si no está en caché.",
+    ),
+    sin_team: bool = typer.Option(
+        False,
+        "--sin-team",
+        help="Con --index-knowledge: omite knowledge/team/ y lo retira del índice (copia previa de .chromadb).",
+    ),
     init: bool = typer.Option(
         False,
         "--init",
@@ -774,10 +785,14 @@ def main(
         from minka.core.tools.rag import indexer as _indexer
 
         if index_repos:
-            stats = _indexer.index_repos(config)
+            stats = _indexer.index_repos(config, allow_download=permitir_descarga)
             label = "Indexado de código"
         else:
-            stats = _indexer.index_knowledge(config)
+            if sin_team:
+                backup = _indexer.backup_index(config)
+                if backup:
+                    console.print(f"[dim]copia previa del índice: {backup.name}[/dim]")
+            stats = _indexer.index_knowledge(config, allow_download=permitir_descarga, skip_team=sin_team or None)
             label = "Indexado de knowledge"
         console.print(stats)
         if stats.get("error"):
@@ -1592,11 +1607,22 @@ def init_cmd(
 @app.command("doctor", help="Diagnóstico local del entorno: Python, uv, sesión, REPOS, chromadb, proyecto.")
 def doctor_cmd(
     project: str = typer.Option(None, "--project", help="Proyecto a verificar (default: el activo)."),
+    limpiar: bool = typer.Option(False, "--limpiar", help="Borra output/state/current_run.json si lleva más de 1 día (único borrado del doctor)."),
+    privado: bool = typer.Option(False, "--privado", help="Informe de privacidad: modo, retención y qué de knowledge/team/ hay indexado (solo rutas)."),
 ):
     from minka.core import doctor
 
     # --project > cwd > DEFAULT_PROJECT; sin ninguno el doctor igual corre y lo marca en ✗.
     _activate_project(project, quiet=True, required=False)
+    if limpiar:
+        console.print(
+            "doctor --limpiar: current_run.json huérfano borrado" if doctor.clean_orphan_state(config)
+            else "doctor --limpiar: nada que borrar (sin current_run.json de más de 1 día)",
+            markup=False,
+        )
+    if privado:
+        console.print("\n".join(doctor.private_report(config)), markup=False, highlight=False)
+        return
     checks = doctor.run_checks(config)
     console.print(doctor.format_report(checks), markup=False, highlight=False)
     if doctor.has_critical_failure(checks):

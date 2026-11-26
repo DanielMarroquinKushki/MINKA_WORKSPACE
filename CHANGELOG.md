@@ -1,5 +1,60 @@
 # Cambios
 
+## 0.2.9 — privacidad: modo privado, permisos 0700/0600, Chroma sin telemetría ni descargas, retención corta
+
+Nada mueve la línea base de prompts (`prompt_hash` aabeff39c4ee / a447c50efa60): ni schemas ni prompts
+cambian; nada de lo que viaja al modelo cambia. Todo está descrito en `docs/SEGURIDAD.md`.
+
+- **Permisos**: `.chromadb` con directorios 0700 y archivos 0600 (`chroma_client.harden_chroma_dir`, al abrir
+  el cliente y al terminar cada indexado); `state/current_run.json` redactado con `security.redact` y 0600
+  (`orchestrator._save_state`); `receipts/`, `evals/*.json` (draft y `--refresh`) y `knowledge_draft/` con
+  `mkdir_private`/`write_private`/`append_private`. `minka doctor` revisa además `state`, `receipts`,
+  `knowledge_draft`, `evals/*.json(l)` y `.chromadb` (archivos y directorios), avisa de un `current_run.json`
+  con más de 1 día y lo borra solo con `minka doctor --limpiar`.
+- **Chroma** (`chroma_client.py`): `Settings(anonymized_telemetry=False)`; función de embeddings EXPLÍCITA
+  `LocalEmbeddingFunction`, subclase de `DefaultEmbeddingFunction` (misma ONNX MiniLM local, mismo nombre
+  registrado `default`). Verificado en chromadb 1.5.9 con directorios temporales: pasar `ONNXMiniLM_L6_V2()`
+  u otra función a una colección persistida con la por defecto da `ValueError` ("Embedding function
+  conflict"); con el nombre `default` reabre sin conflicto ni reindexado. Sin descargas: si el modelo no está
+  en `~/.cache/chroma/onnx_models/…` falla con mensaje claro; `minka --index-repos --permitir-descarga` lo baja
+  UNA vez. `HF_HUB_OFFLINE=1` y `DEEPEVAL_TELEMETRY_OPT_OUT=YES` fijados en `config.py`.
+- **Modo privado** `MINKA_PRIVATE=1` (`config.PRIVATE_MODE`): `agent_runs.jsonl` con `task_sha`/`task_len`/
+  `result_len` y sin `task` ni `result_preview`; métricas sin `reasoning` y con `cwd` reducido al último
+  componente; traza con `<str:N>`; feedback siempre con `request_sha` y nota vacía; no se escribe
+  `current_run.json`; `--json-out` sin `task`; `index_knowledge` omite `knowledge/team/` y purga lo que
+  hubiera. `minka doctor --privado` lista, sin contenido, qué de `team/` sigue indexado;
+  `minka --index-knowledge --sin-team` lo retira con copia previa `.chromadb.pre_<fecha>`.
+- **Retención** (`retention.py`): `AGENT_LOG_KEEP_DAYS` 14 (7 en privado); la copia `.1` lleva el MISMO corte
+  (ya no conserva lo retirado), es 0600 y se borra a los `AGENT_LOG_COPY_KEEP_DAYS` (14) sin reescribirse;
+  `evals/*_feedback.jsonl` a `FEEDBACK_KEEP_DAYS` (90). Todo anunciado al abrir la primera corrida
+  (`rotation_notice`, `feedback_rotation_notice`). Métricas siguen en 90.
+- **Release** (`scripts/ci_status.sh`, `release.sh`): con el CI en `queued`/`in_progress`/`pending`/`waiting`/
+  `requested` (o concluido sin éxito ni fallo) el release FALLA salvo `--forzar`; `failure`/`cancelled` fallan
+  siempre; sin runs o sin `gh` solo avisa. Tests con un `gh` falso.
+- Tests sin red (`tests/test_privacidad.py`, 23): ningún archivo bajo `OUTPUT_DIR` ni `PROJECTS_DIR` contiene la
+  tarea ni 20 caracteres de la respuesta en modo privado; permisos tras indexar un repo temporal; función
+  explícita y telemetría apagada con un `chromadb` falso que registra kwargs; rotación del `.1` y del feedback
+  con fechas fijas; `doctor --limpiar`; `--json-out` sin `task`; `release.sh` con `gh` falso en `in_progress`.
+
+### Confirmado y NO implementado (pide decisión)
+`security.redact` se aplica hoy solo a los resultados de las tools (`base_agent.py` `_execute_tools`). El
+knowledge del proyecto entra al system prompt en `base_agent._system_param`
+(`get_system_prompt() + knowledge.get_relevant_context()`), y el contexto vivo y las decisiones entran al
+mensaje user en `base_agent.run`; ninguno pasa por `redact`. Dónde engancharlo SIN mover `prompt_hash`: el hash
+se calcula sobre `load_system_prompt(name)` (el archivo), los schemas y los modelos (`core/baseline.py`), no
+sobre el system final; redactar `knowledge.get_relevant_context()` en `_system_param` y `live`/`decisions` en
+`run` no lo mueve. Costo: `redact` sobre ~decenas de KB por corrida (ms) y falsos positivos sobre ejemplos del
+knowledge (KCV, hex) que el modelo dejaría de ver tal cual; `knowledge scan` ya los detecta en reposo.
+
+### Límites
+- El 0600 no protege de un proceso del mismo usuario; el pedido se ve en la lista de procesos con `minka "…"`.
+- La copia `.1` ya no sirve para recuperar líneas retiradas: es solo respaldo ante un fallo al truncar.
+- `backup_index` copia `.chromadb` entero (hoy ~120 MB por copia): borrar las copias a mano cuando sobren.
+- En modo privado no hay resume ni `--from-feedback`; `knowledge draft` sigue escribiendo (0600).
+- Telemetría del núcleo Rust de chromadb: **no verificado**; el emisor Python es un no-op en 1.5.9.
+- Sin corrida real de indexado tras el cambio (sin modelo ni red en esta sesión): la función explícita se
+  probó contra chromadb real solo con colecciones vacías en directorios temporales.
+
 ## 0.2.8 — evals quality puntúa la respuesta cruda; Sí/No, "Total: N" y valores solo del anchor
 
 Nada mueve la línea base de prompts (`prompt_hash` aabeff39c4ee / a447c50efa60): ni schemas de tools ni

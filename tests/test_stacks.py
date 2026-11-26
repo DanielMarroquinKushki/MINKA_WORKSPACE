@@ -227,7 +227,8 @@ def test_aceptacion_repo_python(py_repo, monkeypatch):
     assert "main.py" in hits and "ERROR" not in hits
     # --index-repos indexa >0 archivos con chunks por función/clase
     client = _FakeClient()
-    monkeypatch.setattr(indexer, "get_client", lambda: client)
+    monkeypatch.setattr(indexer, "get_client", lambda **kw: client)
+    monkeypatch.setattr(indexer.chroma_client, "embedding_function", lambda **kw: None)  # sin chromadb en tests
     cfg = SimpleNamespace(RAG_ENABLED=True, REPOS={"app": str(py_repo)})
     stats = indexer.index_repos(cfg, only_changed=False)
     assert stats["files"] == 1 and stats["chunks"] >= 2 and stats["errors"] == 0
@@ -250,7 +251,8 @@ def test_aceptacion_repo_go_sigue_igual(tmp_path, monkeypatch):
     assert "a.go" in read_tools.list_files(str(repo)) and "v.go" not in read_tools.list_files(str(repo))
     assert "a.go" in search_tools.grep_code("Charge", str(repo))
     client = _FakeClient()
-    monkeypatch.setattr(indexer, "get_client", lambda: client)
+    monkeypatch.setattr(indexer, "get_client", lambda **kw: client)
+    monkeypatch.setattr(indexer.chroma_client, "embedding_function", lambda **kw: None)  # sin chromadb en tests
     stats = indexer.index_repos(SimpleNamespace(RAG_ENABLED=True, REPOS={"pos": str(repo)}), only_changed=False)
     assert stats["files"] == 1 and stats["chunks"] == 2
     assert {d["metadatas"].get("type") for d in client.collection.docs.values()} == {"func", "interface"}

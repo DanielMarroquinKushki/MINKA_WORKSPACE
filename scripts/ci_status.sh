@@ -6,7 +6,8 @@
 #   0  el último run concluyó en success
 #   1  el último run concluyó en failure, cancelled, timed_out, startup_failure o action_required
 #   2  no hay runs para ese commit (no subido o sin workflow): solo aviso
-#   3  hay run pero no ha concluido (queued/in_progress) o concluyó en skipped/neutral: solo aviso
+#   3  hay run pero no ha concluido (queued/in_progress/pending/waiting/requested) o concluyó en
+#      skipped/neutral. release.sh lo trata como ERROR salvo --forzar: no se publica con el CI a medias
 #   4  gh no está instalado o no pudo consultar (sin sesión, sin remoto): solo aviso
 set -euo pipefail
 
@@ -38,6 +39,8 @@ case "${STATUS}/${CONCLUSION}" in
     echo "el último run del CI de ${SHORT} terminó en ${CONCLUSION}"; exit 1 ;;
   completed/*)
     echo "el último run del CI de ${SHORT} concluyó en '${CONCLUSION:-?}' (ni éxito ni fallo)"; exit 3 ;;
+  queued/*|in_progress/*|pending/*|waiting/*|requested/*)
+    echo "CI de ${SHORT} aún sin concluir (${STATUS}); espera a que termine y vuelve a correr"; exit 3 ;;
   *)
-    echo "CI de ${SHORT} aún sin concluir (${STATUS:-?}); espera a que termine y vuelve a correr"; exit 3 ;;
+    echo "CI de ${SHORT} en estado desconocido (${STATUS:-?}/${CONCLUSION:-?}); espera a que termine y vuelve a correr"; exit 3 ;;
 esac

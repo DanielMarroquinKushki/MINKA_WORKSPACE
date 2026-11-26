@@ -46,8 +46,8 @@ class FakeCollection:
 def fake_chroma(monkeypatch):
     """Sustituye el cliente Chroma por una colección falsa compartida."""
     collection = FakeCollection()
-    monkeypatch.setattr(indexer, "get_client", lambda: object())
-    monkeypatch.setattr(indexer, "get_or_create_collection", lambda _c, name=None: collection)
+    monkeypatch.setattr(indexer, "get_client", lambda **kw: object())
+    monkeypatch.setattr(indexer, "get_or_create_collection", lambda _c, name=None, **kw: collection)
     monkeypatch.setattr(indexer, "git_head", lambda _p: "abc123def456")
     return collection
 

@@ -80,6 +80,14 @@ de día; logs y feedback por línea, según su `ts`). `baseline_v3.json` nunca e
    afirmación; count lee una línea `Total: N` (los casos count del proyecto la piden); consistency compara
    valores solo en citas del anchor. Con `--runs 1` un no evaluable no se tapa: usa `--runs 3` para la
    línea base. Un `caducado` por símbolo retirado del repo se retira o redefine (`--refresh` no aplica).
+0f. Privacidad (0.2.9, `docs/SEGURIDAD.md`): `MINKA_PRIVATE=1` deja en disco solo contadores, ids y hashes.
+   `minka doctor` avisa de permisos abiertos (también `.chromadb`, `state`, `receipts`, `evals`,
+   `knowledge_draft`) y de un `current_run.json` huérfano (> 1 día): `minka doctor --limpiar` lo borra;
+   `minka doctor --privado` resume modo, retención y qué de `knowledge/team/` sigue indexado (solo rutas);
+   `minka --index-knowledge --sin-team` lo retira (copia previa `.chromadb.pre_<fecha>`). El modelo de
+   embeddings no se descarga nunca sin `--permitir-descarga`. Retención: agent_runs 14 d (7 en privado),
+   copia `.1` con el mismo corte y 14 d, feedback 90 d, métricas 90 d; todo anunciado al abrir la corrida.
+   `scripts/release.sh` falla con el CI en curso (queued/in_progress/pending) salvo `--forzar`.
 1. `minka stats --day` (o `--month`). Mira primero **rutas del router**: `info_direct` es una
    llamada directa a architecture (barata); `llm` pasa por el planner y suele encadenar pasos.
    Si la proporción de `llm` subió, revisa qué pedidos lo provocan (`minka trace --last` con la
@@ -190,6 +198,10 @@ ejecutado en ninguna máquina: solo se validó la sintaxis con `plutil -lint`.
   completas; el ejemplo `'*.go'` del schema sigue sesgando al modelo y no se tocó por `prompt_hash`; sin
   ripgrep real en la máquina de desarrollo (tests con rg en skip); `*.json` es opcional; latencia de la pasada
   extra en repos grandes no medida.
+- Privacidad 0.2.9: un proceso del mismo usuario lee todo lo 0600 y la memoria del proceso; el pedido se ve en
+  la lista de procesos con `minka "…"`; la copia `.1` no recupera lo retirado; `backup_index` copia
+  `.chromadb` entero (~120 MB); en privado no hay resume ni `--from-feedback`; knowledge, contexto vivo y
+  decisiones viajan al modelo sin `redact` (pendiente de decisión); núcleo Rust de chromadb no verificado.
 - Evaluador 0.2.8: el efecto de `[fuera del stack: N]` en count está inferido (un entero más si N ≠ la
   respuesta), no medido; el desglose del modelo sigue ocurriendo y sin línea Total deja el caso no
   evaluable; los valores de consistencia se agrupan por línea y se comparan por cita escrita; el set de
