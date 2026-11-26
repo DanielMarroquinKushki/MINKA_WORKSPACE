@@ -305,6 +305,9 @@ DOCTOR_SIZE_WARN_MB = int(os.getenv("DOCTOR_SIZE_WARN_MB", "500"))
 # nunca se alerta. El costo compara la mediana de 7 días contra los 7 anteriores. Las ausencias
 # refutadas se muestran siempre como informativas (para revisar), sin umbral.
 HEALTH_MIN_N = int(os.getenv("HEALTH_MIN_N", "20"))
+# Las citas no encontradas exigen además este mínimo de corridas en la ventana: una sola corrida con
+# muchas citas no es tendencia.
+HEALTH_MIN_RUNS = int(os.getenv("HEALTH_MIN_RUNS", "5"))
 HEALTH_CACHE_MIN = float(os.getenv("HEALTH_CACHE_MIN", "0.80"))
 HEALTH_CITATIONS_MISSING_MAX = float(os.getenv("HEALTH_CITATIONS_MISSING_MAX", "0.05"))
 HEALTH_COST_RISE_PCT = float(os.getenv("HEALTH_COST_RISE_PCT", "0.25"))

@@ -1,5 +1,42 @@
 # Cambios
 
+## 0.2.10 — duraciones en forma de código, salud con corridas mínimas, locks huérfanos, suite hermética, CI en Node 24
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60). La 0.2.9 nunca llevó etiqueta: todo lo suyo sale con `v0.2.10`.
+
+- **Duraciones (`claim_check.Evidence.support_duration`)**: un plazo de la respuesta ("30 s", "5 min", "300 s") cuenta
+  como "(código)" si el repo lo escribe como `N * time.Second|Minute`, `time.Duration(N) * time.Second`, `ExpiresIn: N`,
+  `"expires_in": N` o `RefreshExpiresIn: N` (segundos), tests incluidos (`git grep -E -w`, sin `\b` por portabilidad).
+  El código gana al knowledge; "solo knowledge" y "⚠ sin fuente" siguen igual. Días, semanas y decimales solo por literal.
+- **doctor / salud (`health.health_alerts`)**: "Citas no encontradas 7 días" exige además `HEALTH_MIN_RUNS` (5)
+  corridas en la ventana: 1 corrida con 35 citas → "sin datos suficientes (n=35; corridas=1 < 5)". El detalle dice
+  "crecieron" solo si la semana previa tiene n ≥ `HEALTH_MIN_N` y el valor subió; la pista ya no lo afirma.
+- **Locks huérfanos (`metrics.remove_orphan_locks`)**: `rotate_runs` y `stats --purge` borran los `<día>.jsonl.lock`
+  cuyo `.jsonl` ya no existe (`locked` los crea y nunca los quitaba).
+- **Suite hermética (`tests/conftest.py`)**: además de `MINKA_*`, `AWS_*` y `ANTHROPIC_API_KEY`, se limpian todas las
+  variables sin prefijo que la app lee con `os.getenv`/`os.environ` (`TRACE_ENABLED`, `LLM_BACKEND`, `HEALTH_*`,
+  `MODEL_*`, `LIVE_CONTEXT_*`, …), sacadas del código fuente al arrancar; git con `GIT_CONFIG_GLOBAL` propio,
+  `GIT_CONFIG_NOSYSTEM=1` e identidad por `GIT_AUTHOR_*`/`GIT_COMMITTER_*`; `UV_PYTHON=sys.executable` en los tests
+  que corren `uv` offline (el runner no tiene Python gestionado con HOME temporal: exit 2 en el CI 0.2.9).
+- **CI**: `actions/checkout@v7` (v7.0.1, Node 24, tag mayor `v7` existe) y `astral-sh/setup-uv@v10.4.0` (Node 24;
+  no publica tag mayor `v10`, su README fija por SHA). Verificado con `gh api` el 2026-11-26 sobre `action.yml`.
+
+### Límites
+- Marcas de símbolo sin resolver: re-anotando 132 vistas previas (500 caracteres, redactadas) contra los repos vivos
+  quedan 10 marcas de 91 citas con símbolo (4 "lejano", 6 "ausente"); ninguna cae hoy en la línea citada. Las 4
+  "lejano" son símbolos usados en el archivo citado pero definidos en otro; de las 6 "ausente", 2 están definidas en
+  otro archivo (archivo equivocado) y 4 no existen en los repos (error real). Regla propuesta, NO aplicada: "lejano" con
+  definición en otro archivo → nota informativa "(usa `X`, definido en …)" sin ⚠; "ausente" con definición en otro
+  archivo → "⚠ símbolo definido en <archivo>"; sin definición en ningún repo → ⚠ como hoy. Las métricas acumuladas
+  (347 corridas: 19 lejano, 14 ausente) son de respuestas completas y no se pueden reclasificar: las previews no
+  guardan marcas.
+- Set de oro que caduca al avanzar el ticket: el patrón de `draft-existence-6` ya no existe en ningún repo (retirado);
+  `abs-logon-pos` dejó de ser una ausencia porque el ticket añadió el cliente (reescrito como existence con anchor,
+  `review: sin revisar`); `abs-logon-hsm` sigue siendo ausencia (solo comentarios); los anchor de `cons-sender-url` y
+  `cons-panfor` siguen definiendo su símbolo pero cambiaron desde su `repo_commit` (15+/33− y 27+/103−): caducan en la
+  validación en frío hasta refrescar `repo_commit`. Copia previa `cases.json.pre_v0210` (0600). Sin `--refresh` ni
+  corrida con modelo.
+
 ## 0.2.9 — privacidad: modo privado, permisos 0700/0600, Chroma sin telemetría ni descargas, retención corta
 
 Nada mueve la línea base de prompts (`prompt_hash` aabeff39c4ee / a447c50efa60): ni schemas ni prompts

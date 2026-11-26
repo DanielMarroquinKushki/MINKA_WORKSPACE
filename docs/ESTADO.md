@@ -1,6 +1,6 @@
 # Estado de minka — qué es, cómo funciona y qué se ha comprobado
 
-Fecha: 2026-11-25 · versión del paquete 0.2.9 (privacidad; última etiqueta publicada `v0.2.8`) · suite: ver `uv run pytest -q`.
+Fecha: 2026-11-26 · versión del paquete 0.2.10 (última etiqueta publicada `v0.2.8`; la 0.2.9 no llevó etiqueta) · suite: ver `uv run pytest -q`.
 Todo lo afirmado aquí se verifica en el código (`archivo:línea`), en los tests o en los informes de
 medición (`escaner_final.md`, `escaner_cierre.md`, `escaner_separacion.md`). Lo que no se pudo
 comprobar está marcado **no verificado**. Los ejemplos usan un "proyecto de ejemplo" con repos
@@ -326,6 +326,17 @@ respuesta dice "no existe", "no hay" o `[NO ENCONTRADO` y un repo no está en su
   oculta el primero (sección 2). Cuantificación: **no verificado**.
 - "id inconsistente entre corridas": **no verificado** (no se identificó a qué id se refiere en
   código ni informes).
+
+- 0.2.10, marcas de símbolo sin resolver: 10 de 91 citas con símbolo en 132 vistas previas re-anotadas contra
+  los repos vivos (4 lejano: usado en el archivo citado, definido en otro; 6 ausente: 2 archivo equivocado, 4 no
+  existen). Regla propuesta en `CHANGELOG.md` → 0.2.10, **no aplicada**. Las previews no guardan marcas: los 33
+  casos de las métricas no se pueden reclasificar.
+- 0.2.10, set de oro que caduca al avanzar el ticket: un caso retirado (patrón desaparecido), uno reescrito como
+  existence `sin revisar` (la ausencia dejó de serlo), dos consistency con anchor cambiado desde su `repo_commit`.
+  Un golden set sobre una rama en curso hay que revalidar con `git grep` en cada versión; sin corrida con modelo.
+- 0.2.10, duraciones: las formas de código reconocidas son las del stack Go del proyecto de referencia (`time.*`,
+  `ExpiresIn`, `expires_in`, `RefreshExpiresIn`); otros stacks siguen solo por literal. Probado sin red (repo git
+  temporal), no sobre respuestas reales.
 
 **(c) No probadas**
 - Más de un usuario o máquina (todas las mediciones son de un dev; el onboarding ajeno fue una

@@ -19,6 +19,7 @@ from pathlib import Path
 from minka.core import metrics
 
 DEFAULT_MIN_N = 20
+DEFAULT_MIN_RUNS = 5
 DEFAULT_CACHE_MIN = 0.80
 DEFAULT_CITATIONS_MISSING_MAX = 0.05
 DEFAULT_COST_RISE_PCT = 0.25
@@ -44,6 +45,10 @@ CATEGORIES: tuple[tuple[str, str, str], ...] = (
 
 def min_n(cfg) -> int:
     return int(getattr(cfg, "HEALTH_MIN_N", DEFAULT_MIN_N) or DEFAULT_MIN_N)
+
+
+def min_runs(cfg) -> int:
+    return int(getattr(cfg, "HEALTH_MIN_RUNS", DEFAULT_MIN_RUNS) or DEFAULT_MIN_RUNS)
 
 
 def iso_week_range(anchor: date, offset: int = 0) -> tuple[date, date]:
@@ -201,9 +206,29 @@ def health_alerts(cfg, today: date | None = None) -> list[dict]:
     add("Caché 7 días", cats.get("cache_mediana"), "pct", float(getattr(cfg, "HEALTH_CACHE_MIN", DEFAULT_CACHE_MIN)),
         False, "Un prefijo que cambia (knowledge editado, contexto vivo grande) baja la lectura de caché; ver docs/OPERACION.md §2.",
         "mínimo")
-    add("Citas no encontradas 7 días", cats.get("citas_no_encontradas_pct"), "pct",
-        float(getattr(cfg, "HEALTH_CITATIONS_MISSING_MAX", DEFAULT_CITATIONS_MISSING_MAX)), True,
-        "Revisa `minka stats --salud`; las citas marcadas ⚠ no existe crecieron.", "máximo")
+    # Citas: n (citas) ≥ HEALTH_MIN_N y además corridas ≥ HEALTH_MIN_RUNS; "crecieron" solo si la semana
+    # previa tiene datos y el valor subió.
+    cit_cat = cats.get("citas_no_encontradas_pct") or {}
+    cit_n, cit_value = int(cit_cat.get("n") or 0), cit_cat.get("value")
+    runs_n = int((cats.get("corridas") or {}).get("n") or 0)
+    need_runs = min_runs(cfg)
+    cit_max = float(getattr(cfg, "HEALTH_CITATIONS_MISSING_MAX", DEFAULT_CITATIONS_MISSING_MAX))
+    cit_hint = "Revisa las citas marcadas ⚠ no existe con `minka stats --salud --crudo`."
+    if cit_value is None or cit_n < need:
+        out.append({"name": "Citas no encontradas 7 días", "ok": True, "informative": False, "hint": cit_hint,
+                    "detail": f"{INSUFFICIENT} (n={cit_n} < {need})"})
+    elif runs_n < need_runs:
+        out.append({"name": "Citas no encontradas 7 días", "ok": True, "informative": False, "hint": cit_hint,
+                    "detail": f"{INSUFFICIENT} (n={cit_n}; corridas={runs_n} < {need_runs})"})
+    else:
+        detail = f"{fmt_value(cit_value, 'pct')} (n={cit_n}); umbral máximo {fmt_value(cit_max, 'pct')}, 7 días, {runs_n} corridas"
+        prev_cat = categories_between(cfg, prev_start, prev_end).get("citas_no_encontradas_pct") or {}
+        prev_value, prev_n = prev_cat.get("value"), int(prev_cat.get("n") or 0)
+        if prev_value is not None and prev_n >= need:
+            trend = "crecieron" if cit_value > prev_value else "no crecieron"
+            detail += f"; {trend} frente a la semana previa ({fmt_value(prev_value, 'pct')}, n={prev_n})"
+        out.append({"name": "Citas no encontradas 7 días", "ok": not (cit_value > cit_max), "informative": False,
+                    "hint": cit_hint, "detail": detail})
     # Una ausencia refutada es "para revisar", no un error: siempre informativa, nunca alerta ni umbral.
     abs_cat = cats.get("ausencias_refutadas_pct") or {}
     abs_n, abs_value = int(abs_cat.get("n") or 0), abs_cat.get("value")

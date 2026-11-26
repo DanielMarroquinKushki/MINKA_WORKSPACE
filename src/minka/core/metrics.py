@@ -374,7 +374,25 @@ def rotate_runs(cfg=None, today: date | None = None) -> tuple[int, int]:
                 continue
             files += 1
             lines += n
+    remove_orphan_locks(runs_dir(cfg))
     return files, lines
+
+
+def remove_orphan_locks(directory: Path) -> int:
+    """Borra los `<archivo>.lock` de `directory` cuyo archivo ya no existe (quedan al rotar o purgar un
+    `<día>.jsonl`: `locked` crea el .lock y nunca lo borra). Devuelve cuántos quitó."""
+    removed = 0
+    if not directory.is_dir():
+        return 0
+    for lock in sorted(directory.glob("*.lock")):
+        if lock.with_name(lock.name[: -len(".lock")]).exists():
+            continue
+        try:
+            lock.unlink()
+            removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 def rotation_notice(files: int, lines: int, cfg=None) -> str:
@@ -461,6 +479,8 @@ def purge(plan: list[PurgeItem], before: date | None = None) -> int:
             touched += 1
         except OSError:
             continue
+    for directory in {item.path.parent for item in plan if item.kind == "metricas"}:
+        remove_orphan_locks(directory)
     return touched
 
 

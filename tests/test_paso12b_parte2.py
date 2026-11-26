@@ -440,3 +440,21 @@ def test_baseline_guarda_source_filter_y_salud_avisa_si_difiere(out_dir, wide):
     flat = " ".join(runner.invoke(minka_main.app, ["stats", "--salud", "--semana", "2026-11-17"]).output.split())
     assert "no registró su filtro de fuentes" in flat
     assert health.baseline_filter_matches(None) is None and health.baseline_filter_matches({"source_filter": dict(metrics.SOURCE_FILTER)}) is True
+
+
+def test_doctor_citas_exige_corridas_minimas_y_no_dice_crecieron_sin_semana_previa(out_dir):
+    _write(out_dir, "2026-11-15", 1, citations_total=35, citations_missing=10)  # 1 corrida, 35 citas
+    alert = {a["name"]: a for a in health.health_alerts(config, today=TODAY)}["Citas no encontradas 7 días"]
+    assert alert["ok"] is True and alert["detail"] == "sin datos suficientes (n=35; corridas=1 < 5)"
+    assert "crecieron" not in alert["detail"] + alert["hint"]
+    for p in (out_dir / "metrics" / "runs").glob("*.jsonl"):
+        p.unlink()
+    _write(out_dir, "2026-11-15", 6, citations_total=4, citations_missing=1)  # 6 corridas, 24 citas, 25%
+    alert = {a["name"]: a for a in health.health_alerts(config, today=TODAY)}["Citas no encontradas 7 días"]
+    assert alert["ok"] is False and alert["detail"] == "25% (n=24); umbral máximo 5%, 7 días, 6 corridas"
+    assert "crecieron" not in alert["detail"] + alert["hint"]
+    # con semana previa (2026-11-04..10) sí compara
+    _write(out_dir, "2026-11-06", 6, citations_total=4, citations_missing=0)
+    alert = {a["name"]: a for a in health.health_alerts(config, today=TODAY)}["Citas no encontradas 7 días"]
+    assert alert["detail"].endswith("; crecieron frente a la semana previa (0%, n=24)")
+    assert health.min_runs(config) == 5 and config.HEALTH_MIN_RUNS == 5

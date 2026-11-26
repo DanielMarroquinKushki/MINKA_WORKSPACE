@@ -200,8 +200,15 @@ ejecutado en ninguna máquina: solo se validó la sintaxis con `plutil -lint`.
   extra en repos grandes no medida.
 - Privacidad 0.2.9: un proceso del mismo usuario lee todo lo 0600 y la memoria del proceso; el pedido se ve en
   la lista de procesos con `minka "…"`; la copia `.1` no recupera lo retirado; `backup_index` copia
-  `.chromadb` entero (~120 MB); en privado no hay resume ni `--from-feedback`; knowledge, contexto vivo y
-  decisiones viajan al modelo sin `redact` (pendiente de decisión); núcleo Rust de chromadb no verificado.
+  `.chromadb` entero (~120 MB); en privado no hay resume ni `--from-feedback`; `redact` cubre knowledge, contexto
+  vivo, decisiones y recuerdos pero no el pedido ni el historial, y es por forma (falsos positivos posibles); núcleo
+  Rust de chromadb no verificado.
+- 0.2.10: `HEALTH_MIN_RUNS` y la comparación con la semana previa probados con registros sintéticos y fecha fija;
+  `remove_orphan_locks` solo sobre `metrics/runs` (los `.lock` de `logs/` y `evals/` se quedan); las formas de
+  código de las duraciones son las del stack Go (`time.*`, `ExpiresIn`, `expires_in`, `RefreshExpiresIn`); las
+  marcas de símbolo "lejano/ausente" se midieron re-anotando 132 previews de 500 caracteres contra los repos vivos
+  (10 marcas; regla propuesta en `CHANGELOG.md`, no aplicada); el set de oro se revalidó con `git grep` y un caso
+  quedó `sin revisar` sin corrida con modelo; `checkout@v7` y `setup-uv@v10.4.0` (Node 24) sin ejecutar aún en GitHub.
 - Evaluador 0.2.8: el efecto de `[fuera del stack: N]` en count está inferido (un entero más si N ≠ la
   respuesta), no medido; el desglose del modelo sigue ocurriendo y sin línea Total deja el caso no
   evaluable; los valores de consistencia se agrupan por línea y se comparan por cita escrita; el set de

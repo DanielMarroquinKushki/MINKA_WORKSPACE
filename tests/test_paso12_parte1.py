@@ -310,3 +310,37 @@ def test_evals_quality_puntua_igual_con_marcas(repo, knowledge, tipo, expect, sa
     assert cc.MARK_NO_SOURCE in verified.text and (cc.MARK_RISK_MISSING in verified.text or tipo == "count")
     after = qe.score(case, verified.text, repos)
     assert (after.verdict, after.note) == (before.verdict, before.note) and before.verdict == qe.VERDICT_OK
+
+
+def test_duracion_en_forma_de_codigo_cuenta_como_codigo(repo, knowledge):
+    """`30 * time.Second`, `time.Duration(5) * time.Minute` y `ExpiresIn: 300` (en un _test.go) son
+    código aunque el literal "30 s" no aparezca; el código gana al knowledge; lo inexistente sigue sin fuente."""
+    (repo / "timeouts.go").write_text("package a\n\nconst dial = 30 * time.Second\nvar idle = time.Duration(5) * time.Minute\n")
+    (repo / "token_test.go").write_text("package a\n\nvar tok = Token{ExpiresIn: 300, RefreshExpiresIn: 7200}\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "duraciones")
+    index = RepoIndex({"pos": str(repo)})
+    docs = cc.load_project_docs(knowledge)  # notas.md trae "300 s": antes salía "solo knowledge"
+    text = (
+        "El dial espera 30 s (pos/timeouts.go:3).\n"
+        "El idle dura 5 min.\n"
+        "El token caduca a los 300 s y el refresh a las 2 h.\n"
+        "La sesión caduca a los 1800 s.\n"
+    )
+    r = cc.verify(text, index, previous=[], docs=docs)
+    lines = r.text.split("\n")
+    assert lines[0] == "El dial espera 30 s (pos/timeouts.go:3)."
+    assert lines[1] == "El idle dura 5 min."
+    assert lines[2] == f"El token caduca a los 300 s y el refresh a las 2 h. {cc.MARK_NO_SOURCE}: 2 h"
+    assert lines[3] == f"La sesión caduca a los 1800 s. {cc.MARK_NO_SOURCE}: 1800 s"
+    assert (r.durations_checked, r.durations_doc_only, r.durations_unsupported) == (5, 0, 2)
+
+
+def test_patrones_de_codigo_de_una_duracion():
+    assert cc.duration_code_patterns("300 s")[2:] == [
+        "ExpiresIn:[[:space:]]*300", '\\"expires_in\\":[[:space:]]*300', "RefreshExpiresIn:[[:space:]]*300"
+    ]
+    assert cc.duration_code_patterns("5 min") == [
+        "5[[:space:]]*\\*[[:space:]]*time\\.Minute", "time\\.Duration\\(5\\)[[:space:]]*\\*[[:space:]]*time\\.Minute"
+    ]
+    assert cc.duration_code_patterns("2.5 h") == [] and cc.duration_code_patterns("3 días") == []

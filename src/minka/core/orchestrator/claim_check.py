@@ -69,6 +69,33 @@ _KEYWORDS = frozenset(
     "while elif yield async await public private static void new this null let function export "
     "fmt err ctx context log len cap make append errors strings time json http".split()
 )
+# Duraciones tal como las escribe el código (Go): `N * time.Second`, `time.Duration(N) * time.Minute`,
+# `ExpiresIn: N`, `"expires_in": N`, `RefreshExpiresIn: N` (estos tres en segundos). Sin `\b`: git grep
+# usa ERE del sistema y se busca con -w; `[[:space:]]` por portabilidad (macOS/Linux).
+_DURATION_TOKEN_RE = re.compile(r"^(\d+)\s*([a-záéíóúñ]+)$", re.IGNORECASE)
+_DURATION_UNITS = {
+    "ms": "Millisecond", "s": "Second", "seg": "Second", "segundo": "Second", "segundos": "Second",
+    "m": "Minute", "min": "Minute", "minuto": "Minute", "minutos": "Minute",
+    "h": "Hour", "hora": "Hour", "horas": "Hour",
+}
+
+
+def duration_code_patterns(token: str) -> list[str]:
+    """Patrones ERE (para `git grep -E -w`) con los que el código escribe la duración `token`; [] si el
+    token no es entero+unidad conocida (días, semanas, decimales: solo literal)."""
+    m = _DURATION_TOKEN_RE.match(token.strip())
+    if not m:
+        return []
+    n, unit = m.group(1), _DURATION_UNITS.get(m.group(2).lower())
+    if unit is None:
+        return []
+    sp = "[[:space:]]*"
+    out = [rf"{n}{sp}\*{sp}time\.{unit}", rf"time\.Duration\({n}\){sp}\*{sp}time\.{unit}"]
+    if unit == "Second":
+        out += [rf"ExpiresIn:{sp}{n}", rf"\"expires_in\":{sp}{n}", rf"RefreshExpiresIn:{sp}{n}"]
+    return out
+
+
 _NUMBER_RES = (
     ("fecha", re.compile(r"\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}/\d{1,2}/\d{2,4}\b")),
     ("kcv", re.compile(r"\bKCV\b\s*[:=]?\s*`?([0-9A-Fa-f]{4,6})\b", re.IGNORECASE)),
@@ -187,6 +214,23 @@ class Evidence:
     def supports(self, token: str) -> bool:
         return self.support(token) is not None
 
+    def support_duration(self, token: str) -> str | None:
+        """Como `support`, pero una duración también es "(código)" si aparece en alguna de sus formas de
+        código (`duration_code_patterns`) en los repos, tests incluidos. El código gana al knowledge."""
+        kind = self.support(token)
+        if kind in (SUPPORT_PREV, SUPPORT_REPO) or not self.roots:
+            return kind
+        key = f"plazo:{token}"
+        if key in self._cache:
+            return self._cache[key]
+        patterns = duration_code_patterns(token)
+        if patterns and self.lookups < MAX_TOKENS_CHECKED:
+            self.lookups += 1
+            if any(_grep_repo_regex(root, patterns) for root in self.roots):
+                kind = SUPPORT_REPO
+        self._cache[key] = kind
+        return kind
+
 
 def _grep_repo(root: Path, token: str, ignore_case: bool = False) -> bool:
     flag = ["-i"] if ignore_case else []
@@ -203,6 +247,29 @@ def _grep_repo(root: Path, token: str, ignore_case: bool = False) -> bool:
         proc = subprocess.run(
             ["grep", "-rIlF", *flag, "--exclude-dir=.git", "--exclude-dir=vendor", "--exclude-dir=node_modules",
              "-e", token, "--", str(root)],
+            capture_output=True, text=True, timeout=GREP_TIMEOUT,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _grep_repo_regex(root: Path, patterns: list[str]) -> bool:
+    """¿Alguno de los patrones ERE (palabra completa) aparece en el repo? git grep y luego grep -r."""
+    flags = [f for p in patterns for f in ("-e", p)]
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "grep", "-l", "-E", "-w", "-I", *flags, "--", "."],
+            capture_output=True, text=True, timeout=GREP_TIMEOUT,
+        )
+        if proc.returncode in (0, 1):
+            return proc.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        proc = subprocess.run(
+            ["grep", "-rIlEw", "--exclude-dir=.git", "--exclude-dir=vendor", "--exclude-dir=node_modules",
+             *flags, "--", str(root)],
             capture_output=True, text=True, timeout=GREP_TIMEOUT,
         )
         return proc.returncode == 0
@@ -581,7 +648,7 @@ def _annotate_line(line: str, evidence: Evidence, result: ClaimResult, today: st
             if skip_durations:
                 continue
             result.durations_checked += 1
-            kind = evidence.support(token)
+            kind = evidence.support_duration(token)
             if kind is None:
                 result.numbers_checked += 1
                 result.numbers_unsupported += 1

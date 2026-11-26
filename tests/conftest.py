@@ -1,8 +1,10 @@
 """Fixtures compartidas: DATA_DIR aislado y proyecto demo en tmp_path (sin datos reales)."""
 
+import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import tempfile
 
@@ -14,7 +16,22 @@ from minka._app import APP_NAME, DATA_DIR_ENV
 # Todo se restaura en pytest_sessionfinish.
 _ORIGINAL_ENV = dict(os.environ)
 _ENV_PREFIXES = (f"{APP_NAME.upper()}_", "AWS_")
-_ENV_EXACT = ("ANTHROPIC_API_KEY",)
+_ENV_READ_RE = re.compile(r"""os\.(?:getenv|environ\.get|environ)\s*[\(\[]\s*["']([A-Z][A-Z0-9_]*)["']""")
+
+
+def _app_env_names() -> frozenset[str]:
+    """Variables sin prefijo MINKA_ que la app lee con os.getenv/os.environ (TRACE_ENABLED, LLM_BACKEND,
+    HEALTH_*, MODEL_*, …), sacadas del código fuente para que la lista no quede vieja. Sin importar el
+    paquete: config.py lee el entorno al importarse."""
+    spec = importlib.util.find_spec(APP_NAME)
+    names: set[str] = set()
+    for root in spec.submodule_search_locations or []:
+        for f in pathlib.Path(root).rglob("*.py"):
+            names.update(_ENV_READ_RE.findall(f.read_text(encoding="utf-8", errors="ignore")))
+    return frozenset(n for n in names if not n.startswith(_ENV_PREFIXES))
+
+
+_ENV_EXACT = ("ANTHROPIC_API_KEY", *sorted(_app_env_names()))
 for _key in list(os.environ):
     if _key.startswith(_ENV_PREFIXES) or _key in _ENV_EXACT:
         del os.environ[_key]

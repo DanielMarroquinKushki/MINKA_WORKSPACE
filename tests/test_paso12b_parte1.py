@@ -297,3 +297,17 @@ def test_freeze_baseline_explicito_y_sin_sobrescribir(out_dir):
     # la rotación nunca lo toca aunque esté fuera de fecha
     metrics.rotate_runs(config, today=date(2030, 1, 1))
     assert path.exists() and not list((out_dir / "metrics" / "runs").glob("*.jsonl"))
+
+
+def test_rotate_runs_y_purge_limpian_los_lock_huerfanos(out_dir, monkeypatch):
+    runs = out_dir / "metrics" / "runs"
+    _write_day(out_dir, "2026-06-01", n=1)  # append_private deja 2026-06-01.jsonl.lock
+    _write_day(out_dir, "2026-11-10", n=1)
+    (runs / "2026-05-01.jsonl.lock").touch()  # huérfano de una rotación anterior
+    assert sorted(p.name for p in runs.glob("*.lock")) == ["2026-05-01.jsonl.lock", "2026-06-01.jsonl.lock", "2026-11-10.jsonl.lock"]
+    assert metrics.rotate_runs(config, today=date(2026, 11, 16)) == (1, 1)
+    assert sorted(p.name for p in runs.iterdir()) == ["2026-11-10.jsonl", "2026-11-10.jsonl.lock"]
+    monkeypatch.setattr(config, "PROJECTS_DIR", out_dir / "projects", raising=False)
+    plan = metrics.purge_plan(config, None, "metricas")
+    assert metrics.purge(plan, None) == 1 and list(runs.iterdir()) == []
+    assert metrics.remove_orphan_locks(out_dir / "no-existe") == 0
