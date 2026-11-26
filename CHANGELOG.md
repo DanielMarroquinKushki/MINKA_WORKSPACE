@@ -36,15 +36,19 @@ cambian; nada de lo que viaja al modelo cambia. Todo está descrito en `docs/SEG
   explícita y telemetría apagada con un `chromadb` falso que registra kwargs; rotación del `.1` y del feedback
   con fechas fijas; `doctor --limpiar`; `--json-out` sin `task`; `release.sh` con `gh` falso en `in_progress`.
 
-### Confirmado y NO implementado (pide decisión)
-`security.redact` se aplica hoy solo a los resultados de las tools (`base_agent.py` `_execute_tools`). El
-knowledge del proyecto entra al system prompt en `base_agent._system_param`
-(`get_system_prompt() + knowledge.get_relevant_context()`), y el contexto vivo y las decisiones entran al
-mensaje user en `base_agent.run`; ninguno pasa por `redact`. Dónde engancharlo SIN mover `prompt_hash`: el hash
-se calcula sobre `load_system_prompt(name)` (el archivo), los schemas y los modelos (`core/baseline.py`), no
-sobre el system final; redactar `knowledge.get_relevant_context()` en `_system_param` y `live`/`decisions` en
-`run` no lo mueve. Costo: `redact` sobre ~decenas de KB por corrida (ms) y falsos positivos sobre ejemplos del
-knowledge (KCV, hex) que el modelo dejaría de ver tal cual; `knowledge scan` ya los detecta en reposo.
+- **Redacción de la entrada al modelo** (`base_agent._redact_input`): `security.redact` cubre ahora, además de
+  los resultados de las tools, el knowledge del system (`_build_system_prompt`, solo el bloque de knowledge;
+  el prompt de identidad no se toca), el contexto vivo, las decisiones y los recuerdos al anteponerlos al
+  mensaje user en `run`. Determinista y construido una vez por corrida: el system sigue byte-idéntico entre
+  iteraciones y el prefijo cacheado se reescribe una sola vez, igual que al editar un `.md`. `prompt_hash` no
+  cambia (no mira el knowledge). Conteos por tipo en `last_usage["security"]["redacted"]` (ya en `minka
+  stats`) más `input_redacted`; `security_input_redacted` en el registro de la corrida y una línea tenue
+  "redactado en entrada: N" en stderr solo si hubo alguna. `_pan` ya no cuenta como PAN una tira de un mismo
+  dígito repetido (un IV de ceros pasa Luhn). Tests sin red en `tests/test_redaccion_entrada.py`.
+  Límite real: la redacción es por forma, sin lista de ejemplos ni marcas, así que puede dar falsos positivos
+  (13-19 dígitos válidos por Luhn pegados a `=`/`:` en un token tipo KCV se redactan); se desactiva con
+  `SECRET_REDACTION_ENABLED=False`. Conteo en seco sobre el knowledge, el contexto vivo y las decisiones del
+  proyecto de referencia (2026-11-25): 0 redacciones efectivas tras descartar los dígitos repetidos.
 
 ### Límites
 - El 0600 no protege de un proceso del mismo usuario; el pedido se ve en la lista de procesos con `minka "…"`.

@@ -620,6 +620,11 @@ def _print_run_summary(orchestrator, quiet: bool) -> None:
                 highlight=False,
                 style="dim",
             )
+        # Secretos redactados en knowledge/contexto antes de viajar al modelo (solo conteo).
+        if record.get("security_input_redacted"):
+            stderr_console.print(
+                f"redactado en entrada: {record['security_input_redacted']}", markup=False, highlight=False, style="dim"
+            )
         # Ramas de REPOS fuera de su base (git local, sin red): sobre qué se buscó.
         branches = getattr(orchestrator, "branches", None)
         if branches is not None and branches.off_base():

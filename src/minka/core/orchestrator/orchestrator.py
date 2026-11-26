@@ -562,6 +562,7 @@ class Orchestrator:
                 totals[key] = totals.get(key, 0) + usage.get(key, 0)
             sec = usage.get("security") or {}
             totals["security_excluded"] = totals.get("security_excluded", 0) + int(sec.get("excluded") or 0)
+            totals["security_input_redacted"] = totals.get("security_input_redacted", 0) + int(sec.get("input_redacted") or 0)
             red = totals.setdefault("redactions", {})
             for kind, n in (sec.get("redacted") or {}).items():
                 red[kind] = red.get(kind, 0) + int(n)

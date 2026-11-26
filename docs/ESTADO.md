@@ -123,8 +123,11 @@ normal: lo controla el dev con `minka stats`.
 `EXCLUDE_PATTERNS_EXTRA`) se aplica en `read_file`, `scan_directory`, `list_files`, `grep_code`,
 indexador, `semantic_search`, `show_diff` y en la guardia central `resolve_repo_paths`; cada
 resultado de tool pasa por `redact()` (claves AWS, llaves privadas, JWT, Bearer, PAN válido por Luhn →
-`[REDACTED:TIPO]`; hex, KCV y alias no se tocan) antes de ir al modelo y antes de escribir
-`agent_runs.jsonl`. Contadores `security_excluded` y `redactions` en métricas.
+`[REDACTED:TIPO]`; hex, KCV, alias y tiras de un mismo dígito no se tocan) antes de ir al modelo y antes
+de escribir `agent_runs.jsonl`. Desde 0.2.9 la misma redacción cubre el knowledge del system (no el
+prompt de identidad), el contexto vivo, las decisiones y los recuerdos (`_redact_input`), con el system
+byte-idéntico entre iteraciones y `prompt_hash` intacto. Contadores `security_excluded`, `redactions` y
+`security_input_redacted` en métricas; línea tenue "redactado en entrada: N" solo si hubo alguna.
 
 **Voz y decisiones** (0.2.1): `VOICE` cercana|directa en el mensaje user para breve, exploratorio,
 decisión y reporte (`--completo`, `--debug`, `--plain` la apagan; `core/orchestrator/response_profile.py`).
@@ -271,8 +274,10 @@ respuesta dice "no existe", "no hay" o `[NO ENCONTRADO` y un repo no está en su
   stack usa el fallback Python (rg **no verificado** aquí).
 - Privacidad 0.2.9 (`docs/SEGURIDAD.md`): el 0600/0700 no frena a un proceso del mismo usuario, que lee
   `<DATA_DIR>`, `~/.cache/chroma` y la memoria del proceso; el pedido pasa por la línea de comandos. La copia
-  `.1` ya no conserva lo retirado. `security.redact` cubre solo resultados de tools: knowledge, contexto vivo y
-  decisiones viajan sin redactar (enganche propuesto en CHANGELOG 0.2.9, sin implementar). Telemetría del
+  `.1` ya no conserva lo retirado. `security.redact` cubre tools, knowledge, contexto vivo, decisiones y
+  recuerdos, pero no el pedido ni el historial al enviarse; es por forma y puede dar falsos positivos (13-19
+  dígitos válidos por Luhn pegados a `=` en un token tipo KCV). Conteo en seco sobre el knowledge del
+  proyecto de referencia (2026-11-25): 0 redacciones efectivas. Telemetría del
   núcleo Rust de chromadb **no verificado**; la función explícita se probó con chromadb 1.5.9 solo en
   colecciones vacías temporales (sin indexado real tras el cambio).
 - Evaluador 0.2.8: `evals quality` puntúa `Orchestrator.last_raw_result` (sin notas de pantalla) tras
@@ -331,8 +336,9 @@ respuesta dice "no existe", "no hay" o `[NO ENCONTRADO` y un repo no está en su
 ## 8. Seguridad y privacidad
 
 - **Al modelo viaja**: identidad del agente + knowledge del proyecto (system), contexto vivo, historial
-  de la sesión recortado, el pedido, y todo lo que las tools lean de los repos (archivos, grep). Nada
-  de eso se filtra por contenido antes de enviarse, salvo en `knowledge init`.
+  de la sesión recortado, el pedido, y todo lo que las tools lean de los repos (archivos, grep). El
+  knowledge, el contexto vivo, las decisiones, los recuerdos y los resultados de tools pasan por
+  `security.redact` antes de enviarse; el pedido y el historial no.
 - **Nunca se lee** en `knowledge init`: `.env*`, `*.pem`, `*.key`, `*.p12`, `*.jks`, `id_rsa*`,
   `credentials`, `secrets*`, `.aws/`, `vendor/`, `node_modules/`, `.venv/`, `dist/`, `build/`
   (`extractor.py:37-42`); escaneo de 7 patrones de secretos que aborta listando `ruta:línea` sin el

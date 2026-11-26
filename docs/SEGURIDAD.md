@@ -33,10 +33,15 @@ el contexto vivo y las decisiones que se añaden al mensaje user, los resultados
 - **Modelo**: Amazon Bedrock mediante la sesión SSO del perfil configurado (`aws_session_manager.py`) o la API
   directa de Anthropic con `ANTHROPIC_API_KEY`. Va: prompt de sistema del agente + knowledge del proyecto
   (`base_agent.py` `_system_param`), contexto vivo (`active-context/<p>.md`), decisiones y alcance, historial
-  de la sesión, el pedido, el perfil de respuesta y los resultados de las tools. HOY `security.redact` se
-  aplica solo a los resultados de las tools (`base_agent.py` `_execute_tools`); el knowledge del system
-  prompt, el contexto vivo y las decisiones viajan sin redactar (ver CHANGELOG 0.2.9 → propuesta). Nada de
-  esto se almacena fuera de la máquina por minka.
+  de la sesión, el pedido, el perfil de respuesta y los resultados de las tools. `security.redact` se aplica
+  a los resultados de las tools (`base_agent.py` `_execute_tools`) y, desde 0.2.9, al knowledge del system
+  (solo ese bloque, no el prompt de identidad), al contexto vivo, a las decisiones y a los recuerdos
+  (`_redact_input`). El pedido del dev y el historial de la sesión NO se redactan al enviarse (sí al
+  escribirse en disco). Límite: la redacción es por forma (clave AWS, llave privada, JWT, Bearer, PAN válido
+  por Luhn que no sea un mismo dígito repetido); puede dar falsos positivos sobre tokens tipo KCV con 13-19
+  dígitos pegados a `=` y no mira las marcas `<!-- ejemplo -->` del knowledge. El conteo por tipo va a las
+  métricas y a la línea "redactado en entrada: N"; los valores, nunca. Nada de esto se almacena fuera de la
+  máquina por minka.
 - **Chroma (RAG)**: cliente local (`PersistentClient`) con `anonymized_telemetry=False`
   (`chroma_client.py`). En chromadb 1.5.x el emisor de telemetría es un no-op; se fija igual como defensa (el
   núcleo en Rust: no verificado). OpenTelemetry solo exporta si se configura `chroma_otel_collection_endpoint`,

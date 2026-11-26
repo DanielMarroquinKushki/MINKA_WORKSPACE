@@ -234,6 +234,8 @@ def build_run_record(
         # Seguridad en tools (core/security.py): archivos excluidos y redacciones por tipo, sin valores.
         "security_excluded": int(totals.get("security_excluded") or 0),
         "redactions": {k: int(v) for k, v in (totals.get("redactions") or {}).items()},
+        # Cuántas de esas redacciones fueron sobre la entrada (knowledge, contexto vivo, decisiones).
+        "security_input_redacted": int(totals.get("security_input_redacted") or 0),
         "truncated_outputs": int((claims or {}).get("truncated") or 0),
         # Paso 12b: uso de /detalle desde la corrida anterior, repos fuera de su rama base, freno de
         # presupuesto (kind) que cortó la corrida, si se mostró estimado previo y el perfil de respuesta.

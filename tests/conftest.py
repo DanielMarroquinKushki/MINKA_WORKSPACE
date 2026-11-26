@@ -22,6 +22,17 @@ _TEST_HOME = tempfile.mkdtemp(prefix=f"{APP_NAME}-home-")
 os.environ["HOME"] = _TEST_HOME
 _TEST_DATA_DIR = tempfile.mkdtemp(prefix=f"{APP_NAME}-tests-")
 os.environ[DATA_DIR_ENV] = _TEST_DATA_DIR
+# git: los repos temporales de la suite no deben ver la configuración global ni la del sistema del
+# dev (gpgsign, hooks, templates) y necesitan identidad aunque el runner no tenga ninguna.
+_GIT_ENV = {
+    "GIT_CONFIG_GLOBAL": os.path.join(_TEST_HOME, "gitconfig"),
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "t",
+    "GIT_AUTHOR_EMAIL": "t@example.com",
+    "GIT_COMMITTER_NAME": "t",
+    "GIT_COMMITTER_EMAIL": "t@example.com",
+}
+os.environ.update(_GIT_ENV)
 
 import pytest  # noqa: E402
 
@@ -152,6 +163,8 @@ def _entorno_hermetico(monkeypatch):
             monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv(DATA_DIR_ENV, _TEST_DATA_DIR)
     monkeypatch.setenv("HOME", _TEST_HOME)
+    for key, value in _GIT_ENV.items():
+        monkeypatch.setenv(key, value)
 
 
 def pytest_sessionfinish(session, exitstatus):

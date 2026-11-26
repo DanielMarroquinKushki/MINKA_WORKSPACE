@@ -428,7 +428,10 @@ def test_release_con_gh_falso(tmp_path, status, forzar, esperado):
     for name in ("release.sh", "ci_status.sh"):
         shutil.copy(ROOT / "scripts" / name, repo / "scripts" / name)
     (repo / ".gitignore").write_text("dist/\n")
-    env_uv = {**os.environ, "UV_NO_SYNC": "1", "UV_OFFLINE": "1"}  # sin red: el proyecto no tiene dependencias
+    # Sin red: el proyecto no tiene dependencias. UV_PYTHON: con HOME temporal (conftest) uv no ve los
+    # Python gestionados del runner y en modo offline no puede bajar uno (exit 2 en el CI); el que
+    # corre pytest siempre existe.
+    env_uv = {**os.environ, "UV_NO_SYNC": "1", "UV_OFFLINE": "1", "UV_PYTHON": sys.executable}
     subprocess.run(["uv", "lock", "--no-progress"], cwd=repo, check=True, capture_output=True, env=env_uv, timeout=120)
     for args in (["init", "-q", "-b", "main"], ["config", "user.email", "t@example.com"], ["config", "user.name", "t"],
                  ["config", "commit.gpgsign", "false"], ["add", "-A"], ["commit", "-q", "-m", "init"]):
@@ -441,6 +444,7 @@ def test_release_con_gh_falso(tmp_path, status, forzar, esperado):
         output = json.dumps([{"conclusion": "", "status": status}])
     _, _, env = _ci_status(tmp_path, output)
     env["UV_OFFLINE"] = "1"  # el build puede fallar sin red; solo se exige lo anterior al build
+    env["UV_PYTHON"] = sys.executable  # release.sh corre `uv lock --check` y `uv build`
     cmd = ["bash", "scripts/release.sh", "v1.2.3", "--dry-run"] + (["--forzar"] if forzar else [])
     proc = subprocess.run(cmd, cwd=repo, capture_output=True, text=True, env=env, timeout=300)
     salida = proc.stdout + proc.stderr

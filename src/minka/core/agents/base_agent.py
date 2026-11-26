@@ -258,7 +258,9 @@ class BaseAgent(ABC):
             "interrupted": 0,
             "empty_response": 0,
             # Archivos excluidos por política y redacciones por tipo (core/security.py), sin valores.
-            "security": {"excluded": 0, "redacted": {}},
+            # `input_redacted`: cuántas de esas redacciones fueron sobre la entrada (knowledge,
+            # contexto vivo, decisiones, recuerdos) y no sobre resultados de tools.
+            "security": {"excluded": 0, "redacted": {}, "input_redacted": 0},
             # Una entrada por respuesta del modelo: tokens de la vuelta y, si hubo tool_use,
             # `tools` = [{name, args}] con rutas, rangos y patrones (nunca lo que devolvieron).
             "per_iteration": [],
@@ -316,17 +318,20 @@ class BaseAgent(ABC):
 
         with trace(f"agent:{self.name}", agent=self.name), progress.track(self.name) as prog:
             self._progress = prog
-            recalled = self._recall_memories(task)
+            # Lo que entra al modelo sin pasar por una tool se redacta igual que un tool_result
+            # (core/security.py); los conteos se vuelcan a last_usage tras construir el system.
+            self._input_redactions = Counter()
+            recalled = self._redact_input(self._recall_memories(task))
             user_content = f"{recalled}\n\n{task}" if recalled else task
             # Contexto vivo del proyecto: primer bloque del mensaje user, nunca en el system.
             # Un solo uso por run; no entra en _log, _remember ni en la memoria compartida.
-            live = getattr(self, "live_context_block", "") or ""
+            live = self._redact_input(getattr(self, "live_context_block", "") or "")
             self.live_context_block = ""
             if live:
                 user_content = f"{live}\n\n---\n\n{user_content}"
             # Historial de decisiones y alcance del ticket (core/memory/decisions.py): mismo
             # tratamiento que el contexto vivo: user, un solo uso, fuera de logs y métricas.
-            decisions = getattr(self, "decisions_block", "") or ""
+            decisions = self._redact_input(getattr(self, "decisions_block", "") or "")
             self.decisions_block = ""
             if decisions:
                 user_content = f"{decisions}\n\n---\n\n{user_content}"
@@ -350,6 +355,7 @@ class BaseAgent(ABC):
             # Se construye UNA vez, fuera del loop: el prefijo cacheado debe ser
             # byte-idéntico en cada iteración o el cache no acierta.
             system = self._system_param()
+            self._flush_input_redactions()
 
             while self.iteration_count < self.max_iterations:
                 self.iteration_count += 1
@@ -493,7 +499,34 @@ class BaseAgent(ABC):
         return resolve_model_id(models.get(self.name, default))
 
     def _build_system_prompt(self) -> str:
-        return f"{self.get_system_prompt()}\n\n---\n\n{self.knowledge.get_relevant_context()}"
+        """Identidad (sin tocar) + knowledge redactado. Determinista: el mismo knowledge da el
+        mismo texto, así que el prefijo cacheado sigue byte-idéntico entre iteraciones."""
+        knowledge = self._redact_input(self.knowledge.get_relevant_context())
+        return f"{self.get_system_prompt()}\n\n---\n\n{knowledge}"
+
+    def _redact_input(self, text: str) -> str:
+        """Redacta texto que entra al modelo sin pasar por una tool (knowledge, contexto vivo,
+        decisiones, recuerdos). Los conteos van a `_input_redactions`, no al acumulador global de
+        las tools (se vacía aquí para no contarlos dos veces en `_note_security`)."""
+        if not text:
+            return text
+        out, counts = security.redact(text)
+        if counts:
+            security.drain_stats()
+            acc = getattr(self, "_input_redactions", None)
+            if acc is None:
+                acc = self._input_redactions = Counter()
+            acc.update(counts)
+        return out
+
+    def _flush_input_redactions(self) -> None:
+        """Vuelca `_input_redactions` en last_usage["security"] (por tipo y total de entrada)."""
+        counts = getattr(self, "_input_redactions", None) or Counter()
+        sec = self.last_usage.setdefault("security", {"excluded": 0, "redacted": {}, "input_redacted": 0})
+        for kind, n in counts.items():
+            sec["redacted"][kind] = sec["redacted"].get(kind, 0) + n
+        sec["input_redacted"] = sec.get("input_redacted", 0) + sum(counts.values())
+        self._input_redactions = Counter()
 
     def _system_param(self) -> str | list[dict]:
         """El system como lo espera la Messages API, con prompt caching.

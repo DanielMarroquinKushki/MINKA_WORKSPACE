@@ -14,7 +14,13 @@ Redacción: solo patrones de alta confianza (clave de acceso AWS, bloque de llav
 token Bearer y PAN de 13 a 19 dígitos válido por Luhn) → `[REDACTED:TIPO]`. NO se redactan hex,
 KCV, alias de llaves ni ids de llave: son el objeto de estudio del análisis de criptografía
 (KCV `10E3`, huellas, `alias/...`), no secretos, y borrarlos dejaría ciego al agente. Un hash de
-40 hex tampoco es secreto por sí mismo. Contadores por tipo, nunca valores.
+40 hex tampoco es secreto por sí mismo. Una tira de un mismo dígito repetido (un IV de ceros pasa
+Luhn) tampoco es PAN. Límite conocido: 13-19 dígitos válidos por Luhn pegados a `=` o `:` en un
+token tipo KCV/llave sí se redactan (falso positivo por forma). Contadores por tipo, nunca valores.
+
+Entrada al modelo: además de los resultados de las tools, `BaseAgent` pasa por `redact` el knowledge
+del system, el contexto vivo, las decisiones y los recuerdos (`_redact_input`); el prompt de
+identidad no, y `prompt_hash` (core/baseline.py) no mira el knowledge, así que no se mueve.
 """
 
 from __future__ import annotations
@@ -120,7 +126,7 @@ def redact(text: str, enabled: bool | None = None) -> tuple[str, Counter]:
             counts[kind] += n
 
     def _pan(m: re.Match) -> str:
-        if _luhn_ok(m.group(0)):
+        if _luhn_ok(m.group(0)) and len(set(m.group(0))) > 1:
             counts["PAN"] += 1
             return "[REDACTED:PAN]"
         return m.group(0)
