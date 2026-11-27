@@ -134,3 +134,74 @@ def test_cli_doctor_exit_code(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "REPOS", {}, raising=False)
     result = CliRunner().invoke(minka_main.app, ["doctor"])
     assert result.exit_code == 1 and "✗ Repos" in result.output
+
+
+# ---------------------------------------------------------------------------
+# --reparar-permisos y --post-instalacion
+# ---------------------------------------------------------------------------
+
+
+def _mode(path):
+    import os
+    import stat
+
+    return stat.S_IMODE(os.stat(path).st_mode)
+
+
+def test_reparar_permisos_aplica_0700_0600_y_lista(tmp_path, monkeypatch):
+    import os
+
+    cfg = _cfg(tmp_path, OUTPUT_DIR=tmp_path / "data" / "output")
+    out = Path(cfg.OUTPUT_DIR)
+    projects = tmp_path / "projects"
+    chroma = tmp_path / ".chromadb"
+    for rel in ("state/current_run.json", "receipts/2026-01-01.md", "knowledge_draft/demo/architecture.md", "logs/agent_runs.jsonl"):
+        p = out / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("x")
+        os.chmod(p, 0o644)
+        os.chmod(p.parent, 0o755)
+    os.chmod(out, 0o755)
+    (projects / "demo" / "evals").mkdir(parents=True)
+    (projects / "demo" / "evals" / "cases.json").write_text("{}")
+    os.chmod(projects / "demo" / "evals" / "cases.json", 0o644)
+    os.chmod(projects / "demo" / "evals", 0o755)
+    (projects / "demo" / "knowledge").mkdir()
+    (projects / "demo" / "knowledge" / "a.md").write_text("doc")
+    os.chmod(projects / "demo" / "knowledge" / "a.md", 0o644)  # fuera del alcance: no se toca
+    (chroma / "col").mkdir(parents=True)
+    (chroma / "chroma.sqlite3").write_text("x")
+    os.chmod(chroma, 0o755)
+    os.chmod(chroma / "chroma.sqlite3", 0o644)
+    for key, value in (("OUTPUT_DIR", out), ("PROJECTS_DIR", projects), ("CHROMA_PATH", chroma), ("DATA_DIR", tmp_path)):
+        monkeypatch.setattr(config, key, value, raising=False)
+    changed = doctor.repair_permissions(config)
+    assert ". → 700" in changed and "state/current_run.json → 600" in changed and "demo/evals/cases.json → 600" in changed
+    assert ".chromadb → 700" in changed and ".chromadb/chroma.sqlite3 → 600" in changed and "demo/evals → 700" in changed
+    assert _mode(out) == 0o700 and _mode(out / "state") == 0o700 and _mode(out / "receipts" / "2026-01-01.md") == 0o600
+    assert _mode(chroma / "col") == 0o700 and _mode(projects / "demo" / "knowledge" / "a.md") == 0o644
+    assert doctor.loose_permissions(config) == [] and doctor.repair_permissions(config) == []
+
+
+def test_cli_reparar_permisos_y_post_instalacion(tmp_path, monkeypatch):
+    import os
+
+    cfg = _cfg(tmp_path, OUTPUT_DIR=tmp_path / "data" / "output", CHROMA_PATH=tmp_path / "data" / ".chromadb")
+    for key, value in vars(cfg).items():
+        monkeypatch.setattr(config, key, value, raising=False)
+    monkeypatch.setattr(doctor, "sso_token_minutes", lambda *a, **k: 30)
+    out = Path(cfg.OUTPUT_DIR)
+    (out / "state").mkdir(parents=True, exist_ok=True)
+    (out / "state" / "x.json").write_text("x")
+    os.chmod(out / "state" / "x.json", 0o644)
+    result = CliRunner().invoke(minka_main.app, ["doctor", "--reparar-permisos"])
+    assert result.exit_code == 0, result.output
+    assert "doctor --reparar-permisos:" in result.output and "state/x.json → 600" in result.output and "✓ Repos" in result.output
+    result = CliRunner().invoke(minka_main.app, ["doctor", "--reparar-permisos"])
+    assert "nada que corregir" in result.output
+    result = CliRunner().invoke(minka_main.app, ["doctor", "--post-instalacion"])
+    assert result.exit_code == 0, result.output
+    for key in ("minka ", "versión", "commit", "requested_revision", "chequeos", "bloqueantes         0", "resultado", "lista para usar"):
+        assert key in result.output, key
+    summary = doctor.post_install_summary([doctor.Check("a", False, "d", critical=True), doctor.Check("b", True, "d")])
+    assert "1 ok · 1 con problemas" in summary and "bloqueantes         1" in summary and "revisa los ✗ bloqueantes" in summary

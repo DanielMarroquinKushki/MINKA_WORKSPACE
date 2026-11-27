@@ -142,6 +142,14 @@ instalación. Los tests nunca usan tu `MINKA_HOME`: la suite la redirige a un te
 
 ## 5. Publicar y revertir una versión
 
+**Camino corto (0.2.12)**: `scripts/publicar.sh "mensaje" [--release vX.Y.Z] [--dry-run]` hace en orden lo que sigue
+abajo a mano: comprueba `main`, repo e índice vacío; agrega solo la lista permitida y se detiene si hay otros archivos;
+escanea lo staged con `security.scan_text`; muestra el stat y pide una confirmación (sin TTY o `--dry-run`: no
+publica); commit, push, espera al CI (`CI_TIMEOUT_SECONDS`, `CI_POLL_SECONDS`) y, con `--release`, verifica la
+versión en pyproject/README/uv.lock, corre `release.sh`, sube el tag, reinstala desde él y corre `minka --version` y
+`minka doctor --post-instalacion`. Nunca `--force` ni `--forzar`; si algo falla imprime cómo continuar a mano.
+Si quedaron permisos abiertos tras una instalación o copia: `minka doctor --reparar-permisos`.
+
 ```bash
 # publicar (solo local; el push lo haces tú)
 scripts/release.sh v0.3.0            # exige: status limpio, pyproject == 0.3.0, README con @v0.3.0,
@@ -214,6 +222,10 @@ ejecutado en ninguna máquina: solo se validó la sintaxis con `plutil -lint`.
   comparación antes/después sin corrida con modelo, 5 casos reales `sin revisar`; relleno de `report_agent` no
   confirmado (2 corridas en 14 días); `knowledge init` Node sin probar sobre un repo real; `--with-model` y memoria
   con cuarentena pendientes.
+- 0.2.12: `publicar.sh` probado solo contra un repo temporal, un remoto bare y un `gh` falso (lista permitida, clave
+  construida en runtime, CI en failure/en curso con tope de 1 s, `--dry-run`, sin TTY, versión que no coincide); la
+  release completa (tag, reinstalación desde el tag, `doctor`) no se ejecutó contra el remoto real; `--aprobar`,
+  `--retirar`, `--reparar-permisos` y `--post-instalacion` probados con archivos temporales, sin corrida con modelo.
 - Evaluador 0.2.8: el efecto de `[fuera del stack: N]` en count está inferido (un entero más si N ≠ la
   respuesta), no medido; el desglose del modelo sigue ocurriendo y sin línea Total deja el caso no
   evaluable; los valores de consistencia se agrupan por línea y se comparan por cita escrita; el set de

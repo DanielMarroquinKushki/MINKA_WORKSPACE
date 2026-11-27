@@ -1,5 +1,37 @@
 # Cambios
 
+## 0.2.12 — publicar.sh, evals --aprobar/--retirar, doctor --reparar-permisos y --post-instalacion
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): nada toca schemas, `AGENT_TOOLS` ni prompts.
+
+- **`scripts/publicar.sh "mensaje" [--release vX.Y.Z] [--dry-run]`**: exige rama `main`, repo `motor-nuevo` e índice
+  vacío; agrega SOLO rutas de la lista permitida (`src`, `tests`, `docs`, `scripts`, `.github`, `baseline`,
+  `CHANGELOG.md`, `CLAUDE.md`, `README.md`, `pyproject.toml`, `uv.lock`) y se detiene listando cualquier otro archivo
+  modificado o sin seguimiento; escanea lo staged con `security.scan_text` (un hallazgo de alta confianza detiene,
+  salvo las fixtures de `ALLOW_TESTS`, la misma lista que el CI); muestra `git diff --cached --stat` y los archivos y
+  pide UNA confirmación `[s/N]` (sin TTY o con `--dry-run` no publica y deja el índice como estaba); commit, push
+  (nunca `--force`), espera al CI con `ci_status.sh` hasta `CI_TIMEOUT_SECONDS` (900) cada `CI_POLL_SECONDS` (20) y se
+  detiene con failure. Con `--release`: pyproject, README y uv.lock deben declarar la versión; corre `release.sh`
+  (nunca `--forzar`), sube el tag, reinstala con `uv tool install` desde el tag y corre `minka --version` y
+  `minka doctor`; tabla resumen al final. Cualquier fallo imprime cómo continuar a mano. Probado sin red
+  (`tests/test_publicar.py`: repo temporal llamado `motor-nuevo`, remoto bare, `gh` falso, clave construida en
+  runtime); el camino completo de release contra el remoto real NO se ejecutó.
+- **`minka evals quality --aprobar ID` / `--retirar ID`** (`quality_evals.approve_case` / `retire_case`): copia previa
+  `cases.json.pre_<fecha>` (0600; `_2`, `_3`… si ya existe), cambian solo ese caso (review → revisado / lo quitan) y
+  dicen qué cambió. Sin corrida con modelo.
+- **`minka doctor --reparar-permisos`** (`doctor.repair_permissions`): 0700 a los directorios y 0600 a los archivos de
+  `output/` completo, `projects/*/evals` y `.chromadb`; lista lo cambiado (el resto de `projects/` no se toca).
+  **`minka doctor --post-instalacion`** (`doctor.post_install_summary`): `minka --version`, los chequeos y una tabla
+  con versión, commit, requested_revision, origen, chequeos ok/con problemas, bloqueantes y resultado.
+
+### Límites
+- `publicar.sh` pide `gh` con sesión para esperar al CI (sin él se detiene tras el push con la pista para seguir a
+  mano); el tope del CI y la espera se probaron con 1 s; la reinstalación desde el tag y `minka doctor` posteriores
+  solo en diseño (el repo de prueba no es un paquete instalable). `PUBLICAR_SIN_TTY_OK=1` existe solo para los tests.
+- La lista `ALLOW_TESTS` vive duplicada en `ci.yml` y en `publicar.sh`: al añadir una fixture falsa hay que tocar
+  ambas.
+- `--reparar-permisos` sigue enlaces simbólicos solo para saltarlos y no toca `config_local.py` ni `.env`.
+
 ## 0.2.11 — contradicciones entre pasos, /blame, evals de reporte, knowledge init para Node
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): nada de esto toca schemas, `AGENT_TOOLS` ni prompts.

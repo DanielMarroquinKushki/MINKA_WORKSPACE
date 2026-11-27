@@ -26,6 +26,7 @@ import os
 import re
 import subprocess
 from dataclasses import asdict, dataclass, field
+from datetime import date
 from pathlib import Path
 
 from minka._app import SOURCE_ENV
@@ -664,6 +665,61 @@ def format_report(report: dict) -> str:
 
 def cases_path(config, project: str) -> Path:
     return Path(config.PROJECTS_DIR) / project / "evals" / "cases.json"
+
+
+def backup_cases(path: Path, today: date | None = None) -> Path:
+    """Copia previa `cases.json.pre_<fecha>` (0600) antes de tocar el set; si ya existe, `_2`, `_3`…"""
+    import shutil
+
+    stamp = (today or date.today()).isoformat()
+    bak = path.with_name(f"{path.name}.pre_{stamp}")
+    n = 2
+    while bak.exists():
+        bak = path.with_name(f"{path.name}.pre_{stamp}_{n}")
+        n += 1
+    shutil.copy2(path, bak)
+    os.chmod(bak, 0o600)
+    return bak
+
+
+def _edit_case(config, project: str, case_id: str, mutate) -> tuple[bool, str]:
+    """Carga el set, aplica `mutate(cases, raw)` SOLO al caso pedido tras la copia previa y reescribe 0600.
+    `mutate` devuelve el mensaje de lo cambiado o None para quitar el caso."""
+    path = cases_path(config, project)
+    if not path.is_file():
+        return False, f"no existe {path}"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    cases = data.get("cases", [])
+    hits = [c for c in cases if c.get("id") == case_id]
+    if not hits:
+        return False, f"no hay caso {case_id}"
+    bak = backup_cases(path)
+    msg = mutate(hits[0])
+    if msg is None:
+        data["cases"] = [c for c in cases if c.get("id") != case_id]
+        msg = f"{case_id} ({hits[0].get('type', 'legacy')}) retirado; quedan {len(data['cases'])} caso(s)"
+    from minka.core import metrics
+
+    metrics.write_private(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    return True, f"{msg} · copia previa {bak.name}"
+
+
+def approve_case(config, project: str, case_id: str) -> tuple[bool, str]:
+    """`--aprobar ID`: review → "revisado" (lo único que cambia). Copia previa 0600."""
+
+    def mutate(raw: dict) -> str:
+        before = raw.get("review", "revisado")
+        if before == "revisado":
+            return f"{case_id} ya estaba revisado (sin cambios en el caso)"
+        raw["review"] = "revisado"
+        return f"{case_id}: review {before!r} → 'revisado'"
+
+    return _edit_case(config, project, case_id, mutate)
+
+
+def retire_case(config, project: str, case_id: str) -> tuple[bool, str]:
+    """`--retirar ID`: quita solo ese caso. Copia previa 0600."""
+    return _edit_case(config, project, case_id, lambda raw: None)
 
 
 def refresh_commit(config, project: str, case_id: str) -> tuple[bool, str]:

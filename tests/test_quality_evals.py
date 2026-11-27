@@ -684,3 +684,59 @@ def test_forced_profile_fija_el_perfil_solo_en_forzado(monkeypatch, tmp_path):
         seen.append((agent.response_profile, o.last_profile))
         assert agent.response_profile == expected, (profile, agent.response_profile)
     assert len(seen) == 3
+
+
+# ---------------------------------------------------------------------------
+# --aprobar / --retirar: copia previa 0600 y solo ese caso
+# ---------------------------------------------------------------------------
+
+
+def _mode(path):
+    import os
+    import stat
+
+    return stat.S_IMODE(os.stat(path).st_mode)
+
+
+def test_aprobar_y_retirar_tocan_solo_ese_caso_con_copia_previa(repos, tmp_path, monkeypatch):
+    projects = tmp_path / "projects"
+    evals = projects / "demo" / "evals"
+    evals.mkdir(parents=True)
+    original = {"cases": [
+        {"id": "a", "type": "absence", "input": "x", "review": "sin revisar", "expect": {"repo": "api"}},
+        {"id": "b", "type": "existence", "input": "y", "expect": {"grep": "/logon", "fixed": True}},
+        {"id": "c", "type": "absence", "input": "z", "review": "sin revisar"},
+    ]}
+    (evals / "cases.json").write_text(json.dumps(original))
+    monkeypatch.setattr(config, "PROJECTS_DIR", projects, raising=False)
+    ok, msg = qe.approve_case(config, "demo", "a")
+    assert ok and "a: review 'sin revisar' → 'revisado'" in msg and "copia previa cases.json.pre_" in msg
+    data = json.loads((evals / "cases.json").read_text())
+    assert data["cases"][0]["review"] == "revisado" and data["cases"][1] == original["cases"][1] and data["cases"][2] == original["cases"][2]
+    backups = sorted(evals.glob("cases.json.pre_*"))
+    assert len(backups) == 1 and _mode(backups[0]) == 0o600 and json.loads(backups[0].read_text()) == original
+    assert _mode(evals / "cases.json") == 0o600
+    ok, msg = qe.approve_case(config, "demo", "b")
+    assert ok and "ya estaba revisado" in msg and len(list(evals.glob("cases.json.pre_*"))) == 2  # _2
+    ok, msg = qe.retire_case(config, "demo", "c")
+    assert ok and "c (absence) retirado; quedan 2 caso(s)" in msg
+    data = json.loads((evals / "cases.json").read_text())
+    assert [c["id"] for c in data["cases"]] == ["a", "b"] and len(list(evals.glob("cases.json.pre_*"))) == 3
+    assert qe.retire_case(config, "demo", "zzz") == (False, "no hay caso zzz") and len(list(evals.glob("cases.json.pre_*"))) == 3
+    assert qe.approve_case(config, "otro", "a")[0] is False
+
+
+def test_cli_aprobar_y_retirar(repos, tmp_path, monkeypatch):
+    projects = tmp_path / "projects"
+    evals = projects / "demo" / "evals"
+    evals.mkdir(parents=True)
+    (evals / "cases.json").write_text(json.dumps({"cases": [{"id": "a", "type": "absence", "input": "x", "review": "sin revisar"}]}))
+    monkeypatch.setattr(config, "PROJECTS_DIR", projects, raising=False)
+    monkeypatch.setattr(config, "ACTIVE_PROJECT", "demo", raising=False)
+    monkeypatch.setattr(minka_main, "_activate_project", lambda *a, **k: None)
+    res = CliRunner().invoke(minka_main.app, ["evals", "quality", "--aprobar", "a"])
+    assert res.exit_code == 0 and "→ 'revisado'" in res.output
+    res = CliRunner().invoke(minka_main.app, ["evals", "quality", "--retirar", "nope"])
+    assert res.exit_code == 1 and "no hay caso nope" in res.output
+    res = CliRunner().invoke(minka_main.app, ["evals", "quality", "--retirar", "a"])
+    assert res.exit_code == 0 and "retirado; quedan 0" in res.output

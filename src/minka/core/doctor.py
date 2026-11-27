@@ -344,6 +344,65 @@ def loose_permissions(cfg) -> list[str]:
     return out
 
 
+def repair_permissions(cfg) -> list[str]:
+    """`doctor --reparar-permisos`: 0700 a los directorios y 0600 a los archivos de OUTPUT_DIR completo
+    (metrics, logs, trace, state, receipts, knowledge_draft…), de projects/*/evals y de `.chromadb`.
+    Devuelve las rutas cambiadas (relativas a OUTPUT_DIR, PROJECTS_DIR o DATA_DIR)."""
+    output = Path(getattr(cfg, "OUTPUT_DIR", "."))
+    data = Path(getattr(cfg, "DATA_DIR", output.parent))
+    projects = Path(getattr(cfg, "PROJECTS_DIR", output / "no-projects"))
+    chroma = Path(getattr(cfg, "CHROMA_PATH", data / ".chromadb"))
+    targets: list[tuple[Path, Path]] = []
+    if output.is_dir():
+        targets += [(p, output) for p in [output, *output.rglob("*")]]
+    if projects.is_dir():
+        for evals in projects.glob("*/evals"):
+            if evals.is_dir():
+                targets += [(p, projects) for p in [evals, *evals.rglob("*")]]
+    if chroma.is_dir():
+        targets += [(p, data) for p in [chroma, *chroma.rglob("*")]]
+    changed: list[str] = []
+    for p, root in targets:
+        try:
+            if p.is_symlink():
+                continue
+            want = 0o700 if p.is_dir() else 0o600
+            if (p.stat().st_mode & 0o777) != want:
+                os.chmod(p, want)
+                rel = p.relative_to(root).as_posix() if p != root else "."
+                changed.append(f"{rel} → {want:o}")
+        except (OSError, ValueError):
+            continue
+    return changed
+
+
+def post_install_summary(checks: list[Check]) -> str:
+    """`doctor --post-instalacion`: versión, commit y revisión pedida (direct_url.json), más el recuento
+    de chequeos, en una tabla de dos columnas."""
+    from importlib.metadata import PackageNotFoundError, version
+
+    from minka._app import DIST_NAME, _direct_url
+
+    try:
+        ver = version(DIST_NAME)
+    except PackageNotFoundError:
+        ver = "sin paquete instalado (código fuente)"
+    info = _direct_url() or {}
+    vcs = info.get("vcs_info") or {}
+    commit = str(vcs.get("commit_id", ""))[:12] or "—"
+    rev = vcs.get("requested_revision") or ("sin revisión pedida" if vcs else "—")
+    origin = "git" if vcs else ("local: " + str(info.get("url"))[:60] if info.get("url") else "editable / sin direct_url.json")
+    bad = [c for c in checks if not c.ok]
+    rows = [
+        ("versión", ver), ("commit", commit), ("requested_revision", rev), ("origen", origin),
+        ("chequeos", f"{len(checks) - len(bad)} ok · {len(bad)} con problemas"),
+        ("bloqueantes", str(sum(1 for c in bad if c.critical))),
+        ("resultado", "lista para usar" if not has_critical_failure(checks) else "revisa los ✗ bloqueantes"),
+    ]
+    width = max(len(k) for k, _ in rows)
+    return "\n".join(f"{k.ljust(width)}  {v}" for k, v in rows)
+
+
 def state_path(cfg) -> Path:
     return Path(getattr(cfg, "OUTPUT_DIR", ".")) / "state" / "current_run.json"
 

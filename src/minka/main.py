@@ -1429,6 +1429,8 @@ def evals_quality(
     max_usd: float = typer.Option(None, "--max-usd", help="Tope de gasto; default 6.0 (humo) o 15.0 con --runs 3."),
     json_out: Path = typer.Option(None, "--json-out", help="Reporte completo en JSON (sin respuestas)."),
     refresh: str = typer.Option(None, "--refresh", help="Reescribe repo_commit del caso <id> tras revisión humana y sale."),
+    aprobar: str = typer.Option(None, "--aprobar", help="Marca el caso <id> como revisado (copia previa cases.json.pre_<fecha>) y sale."),
+    retirar: str = typer.Option(None, "--retirar", help="Quita el caso <id> del set (copia previa cases.json.pre_<fecha>) y sale."),
     draft: bool = typer.Option(False, "--draft", help="Escribe borradores 'sin revisar' desde knowledge/extracted y sale ($0)."),
     template: bool = typer.Option(False, "--template", help="Usa la plantilla genérica del paquete en vez del cases.json del proyecto."),
 ):
@@ -1439,8 +1441,13 @@ def evals_quality(
     if not active and not template:
         console.print("[red]No hay proyecto activo: usa --project o DEFAULT_PROJECT.[/red]")
         raise typer.Exit(code=2)
-    if refresh:
-        ok, msg = qe.refresh_commit(config, active, refresh)
+    if refresh or aprobar or retirar:
+        if refresh:
+            ok, msg = qe.refresh_commit(config, active, refresh)
+        elif aprobar:
+            ok, msg = qe.approve_case(config, active, aprobar)
+        else:
+            ok, msg = qe.retire_case(config, active, retirar)
         console.print(msg, markup=False)
         raise typer.Exit(code=0 if ok else 1)
     if draft:
@@ -1649,11 +1656,22 @@ def doctor_cmd(
     project: str = typer.Option(None, "--project", help="Proyecto a verificar (default: el activo)."),
     limpiar: bool = typer.Option(False, "--limpiar", help="Borra output/state/current_run.json si lleva más de 1 día (único borrado del doctor)."),
     privado: bool = typer.Option(False, "--privado", help="Informe de privacidad: modo, retención y qué de knowledge/team/ hay indexado (solo rutas)."),
+    reparar_permisos: bool = typer.Option(False, "--reparar-permisos", help="Aplica 0700/0600 a output/, projects/*/evals y .chromadb y lista lo cambiado."),
+    post_instalacion: bool = typer.Option(False, "--post-instalacion", help="Tras instalar: versión, commit, requested_revision, chequeos y tabla resumen."),
 ):
+    from minka._app import version_text
     from minka.core import doctor
 
     # --project > cwd > DEFAULT_PROJECT; sin ninguno el doctor igual corre y lo marca en ✗.
     _activate_project(project, quiet=True, required=False)
+    if reparar_permisos:
+        changed = doctor.repair_permissions(config)
+        console.print(
+            "doctor --reparar-permisos: " + (f"{len(changed)} ruta(s) corregida(s)" if changed else "nada que corregir"),
+            markup=False,
+        )
+        for line in changed:
+            console.print(f"  {line}", markup=False, highlight=False)
     if limpiar:
         console.print(
             "doctor --limpiar: current_run.json huérfano borrado" if doctor.clean_orphan_state(config)
@@ -1664,7 +1682,13 @@ def doctor_cmd(
         console.print("\n".join(doctor.private_report(config)), markup=False, highlight=False)
         return
     checks = doctor.run_checks(config)
+    if post_instalacion:
+        console.print(version_text(), markup=False, highlight=False)
+        console.print("", markup=False)
     console.print(doctor.format_report(checks), markup=False, highlight=False)
+    if post_instalacion:
+        console.print("", markup=False)
+        console.print(doctor.post_install_summary(checks), markup=False, highlight=False)
     if doctor.has_critical_failure(checks):
         raise typer.Exit(code=1)
 
