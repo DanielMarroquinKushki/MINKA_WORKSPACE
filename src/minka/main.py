@@ -40,6 +40,7 @@ Comandos del modo interactivo:
 
 import json
 import os
+import re
 from pathlib import Path
 
 import typer
@@ -596,6 +597,31 @@ def _check_absences(orchestrator, result) -> None:
         check(result)
 
 
+BLAME_USAGE = "uso: /blame archivo:a-b (o archivo:a); solo archivos de REPOS"
+_BLAME_ARG_RE = re.compile(r"^(?P<path>\S+?):(?P<start>\d+)(?:-(?P<end>\d+))?$")
+
+
+def blame_text(arg: str) -> str:
+    """`/blame archivo:a-b` → `git blame -L a,b --date=short` del archivo resuelto en REPOS (git_tools.git_blame:
+    excluidos, tope de 60 líneas / 8 KB y redacción). Solo REPL: no es tool del agente."""
+    from minka.core.tools.analysis.citations import STATUS_OK, RepoIndex
+    from minka.core.tools.git import git_tools
+
+    m = _BLAME_ARG_RE.match(arg or "")
+    if not m:
+        return BLAME_USAGE
+    repos = getattr(config, "REPOS", {}) or {}
+    index = RepoIndex(repos)
+    status, matches = index.resolve(m.group("path"))
+    if status != STATUS_OK or not matches:
+        return f"{m.group('path')}: {status} ({BLAME_USAGE})"
+    alias, real = matches[0]
+    root = index.roots[alias]
+    start = int(m.group("start"))
+    end = int(m.group("end")) if m.group("end") else start
+    return git_tools.git_blame(str(root), real.relative_to(root).as_posix(), start, end)
+
+
 def _print_run_summary(orchestrator, quiet: bool) -> None:
     """Línea final de la corrida en stderr (tokens, cache, costo, tiempo, agentes)."""
     if quiet or os.getenv(QUIET_ENV):
@@ -619,6 +645,11 @@ def _print_run_summary(orchestrator, quiet: bool) -> None:
                 markup=False,
                 highlight=False,
                 style="dim",
+            )
+        # Contradicciones entre pasos del plan (contradiction_check.py): solo si hubo alguna, sin ⚠.
+        if record.get("claims_contradictory"):
+            stderr_console.print(
+                f"contradicciones entre pasos: {record['claims_contradictory']}", markup=False, highlight=False, style="dim"
             )
         # Secretos redactados en knowledge/contexto antes de viajar al modelo (solo conteo).
         if record.get("security_input_redacted"):
@@ -989,7 +1020,7 @@ def main(
         reader = _make_reader()
         keys = " Enter envía; Alt+Enter, salto de línea." if reader.tty else ""
         console.print(
-            f"[dim]Escribe tu pedido en español.{keys} Comandos: /status, /clear, /detalle, /bien, /mal, salir.[/dim]\n"
+            f"[dim]Escribe tu pedido en español.{keys} Comandos: /status, /clear, /detalle, /blame, /bien, /mal, salir.[/dim]\n"
         )
         try:
             while True:
@@ -1023,9 +1054,12 @@ def main(
                     parts = user_input.split(maxsplit=1)
                     _print_investigation(orchestrator, parts[1].strip() if len(parts) > 1 else "")
                     continue
+                if low == "/blame" or low.startswith("/blame "):
+                    console.print(blame_text(user_input[6:].strip()), markup=False, highlight=False, soft_wrap=True)
+                    continue
                 if low.startswith("/"):
                     console.print(
-                        "[yellow]Comando desconocido. Disponibles: /status, /clear, /detalle, /bien, /mal, salir.[/yellow]"
+                        "[yellow]Comando desconocido. Disponibles: /status, /clear, /detalle, /blame, /bien, /mal, salir.[/yellow]"
                     )
                     continue
                 # El historial vive en orchestrator.memory: aquí solo viaja el pedido crudo.
@@ -1310,6 +1344,7 @@ def stats(
         f"lejano {agg['citations_symbol_far']}, ausente {agg['citations_symbol_absent']}     afirmaciones sin respaldo: "
         f"{agg['claims_unsupported']}/{agg['claims_checked']} (doc {agg['claims_doc']}, "
         f"bloques propuestos {agg['blocks_proposed']})"
+        f"     contradicciones entre pasos: {agg['claims_contradictory']}"
         f"     salidas cortadas: {agg['truncated_outputs']}"
         f"     excluidos por política: {agg['security_excluded']}     redacciones: "
         f"{' · '.join(f'{k} {v}' for k, v in sorted(agg['redactions'].items())) or 0}"

@@ -34,6 +34,7 @@ class EvalCase(BaseModel):
     repo_commit: dict[str, str] = Field(default_factory=dict)  # alias → sha12 (location, consistency)
     runs: int | None = None  # None = el --runs de la invocación
     forced_agent: str | None = None  # solo si el caso lo pide; si no, por el router
+    forced_profile: str | None = None  # con forced_agent: perfil de respuesta (p. ej. "decision"); reporte/compare
     review: str = "revisado"  # "sin revisar" = borrador de --draft: no se puntúa
 
 

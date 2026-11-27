@@ -217,6 +217,8 @@ def build_run_record(
         # marcados como propuesta y respuestas cortadas por MAX_TOKENS.
         "claims_checked": int((claims or {}).get("checked") or 0),
         "claims_unsupported": int((claims or {}).get("unsupported") or 0),
+        # contradiction_check.py: contradicciones entre pasos del mismo plan (solo conteo).
+        "claims_contradictory": int((claims or {}).get("contradictory") or 0),
         "blocks_proposed": int((claims or {}).get("blocks_proposed") or 0),
         "claims_doc": int((claims or {}).get("doc") or 0),
         # Historial de decisiones (core/memory/decisions.py): entradas usadas en el bloque user y
@@ -635,7 +637,7 @@ def aggregate(
     ok = fix_runs = fix_iters = repeated = capped = 0
     claims_checked = claims_unsupported = blocks_proposed = truncated_outputs = claims_doc = 0
     security_excluded = decisions_used = decisions_unsupported = claims_inferred = claims_inconsistent = 0
-    interrupted = empty_responses = risks_unsupported = 0
+    interrupted = empty_responses = risks_unsupported = claims_contradictory = 0
     absences_said = absences_refuted = absences_unclear = 0
     redactions: Counter = Counter()
     offers = closings = cit_total = cit_missing = cit_ok = cit_far = cit_absent = 0
@@ -653,6 +655,7 @@ def aggregate(
         decisions_unsupported += r.get("decisions_unsupported") or 0
         claims_inferred += r.get("claims_inferred") or 0
         claims_inconsistent += r.get("claims_inconsistent") or 0
+        claims_contradictory += r.get("claims_contradictory") or 0
         risks_unsupported += r.get("risks_unsupported") or 0
         interrupted += r.get("interrupted") or 0
         empty_responses += r.get("empty_responses") or 0
@@ -722,6 +725,7 @@ def aggregate(
         "decisions_unsupported": decisions_unsupported,
         "claims_inferred": claims_inferred,
         "claims_inconsistent": claims_inconsistent,
+        "claims_contradictory": claims_contradictory,
         "risks_unsupported": risks_unsupported,
         "interrupted": interrupted,
         "empty_responses": empty_responses,

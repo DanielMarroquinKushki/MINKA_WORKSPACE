@@ -209,6 +209,11 @@ ejecutado en ninguna máquina: solo se validó la sintaxis con `plutil -lint`.
   marcas de símbolo "lejano/ausente" se midieron re-anotando 132 previews de 500 caracteres contra los repos vivos
   (10 marcas; regla propuesta en `CHANGELOG.md`, no aplicada); el set de oro se revalidó con `git grep` y un caso
   quedó `sin revisar` sin corrida con modelo; `checkout@v7` y `setup-uv@v10.4.0` (Node 24) sin ejecutar aún en GitHub.
+- 0.2.11: contradicciones entre pasos probadas solo con agentes falsos (ruido real no medido: 10 de 371 corridas con
+  plan de 2+ pasos); `/blame` muestra autor y fecha en pantalla (no van al modelo ni a disco); evals `reporte` y su
+  comparación antes/después sin corrida con modelo, 5 casos reales `sin revisar`; relleno de `report_agent` no
+  confirmado (2 corridas en 14 días); `knowledge init` Node sin probar sobre un repo real; `--with-model` y memoria
+  con cuarentena pendientes.
 - Evaluador 0.2.8: el efecto de `[fuera del stack: N]` en count está inferido (un entero más si N ≠ la
   respuesta), no medido; el desglose del modelo sigue ocurriendo y sin línea Total deja el caso no
   evaluable; los valores de consistencia se agrupan por línea y se comparan por cita escrita; el set de

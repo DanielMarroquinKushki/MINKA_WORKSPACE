@@ -304,21 +304,23 @@ def test_default_runner_sesion_nueva_y_source(monkeypatch):
         def __init__(self):
             self.memory, self.quiet, self.source = [], False, "cli"
 
-        def run(self, task, forced_agent=None):
+        def run(self, task, forced_agent=None, forced_profile=None):
             seen["source"] = self.source
             seen["env"] = __import__("os").environ.get(SOURCE_ENV)
             seen["memory"] = len(self.memory)
             seen["forced"] = forced_agent
+            seen["profile"] = forced_profile
             self.last_run_record = {"cost_usd": 0.07, "router": "forced" if forced_agent else "info_direct"}
+            self.last_claims = {"unsupported": 2, "inferred": 1}
             return "ok"
 
     import minka.core.orchestrator.orchestrator as om
 
     monkeypatch.setattr(om, "Orchestrator", _Orch)
     monkeypatch.delenv(SOURCE_ENV, raising=False)
-    out, cost, router = qe.default_runner(_case(type="absence", forced_agent="architecture"))
-    assert (out, cost, router) == ("ok", 0.07, "forced")
-    assert seen == {"source": qe.SOURCE, "env": qe.SOURCE, "memory": 0, "forced": "architecture"}
+    out, cost, router, claims = qe.default_runner(_case(type="absence", forced_agent="architecture", forced_profile="decision"))
+    assert (out, cost, router) == ("ok", 0.07, "forced") and claims == {"unsupported": 2, "inferred": 1}
+    assert seen == {"source": qe.SOURCE, "env": qe.SOURCE, "memory": 0, "forced": "architecture", "profile": "decision"}
     assert __import__("os").environ.get(SOURCE_ENV) is None  # el entorno vuelve a como estaba
 
 
@@ -357,10 +359,10 @@ def test_ruta_esperada_y_proyeccion():
 
 def test_plantilla_generica_25_casos_sin_empresa():
     cases = qe.load_cases("", config, template=True)
-    assert len(cases) == 25
+    assert len(cases) == 30
     from collections import Counter
 
-    assert Counter(c.type for c in cases) == {"existence": 6, "location": 6, "count": 4, "absence": 5, "consistency": 4}
+    assert Counter(c.type for c in cases) == {"existence": 6, "location": 6, "count": 4, "absence": 5, "consistency": 4, "reporte": 5}
     raw = qe.TEMPLATE_PATH.read_text(encoding="utf-8").lower()
     # Nombres de empresa/repos reales, construidos por partes para que el propio test no los contenga.
     forbidden = ["ku" + "shki", "credi" + "banco", "am" + "ex", "us" + "rv", "bill" + "pocket"]
@@ -593,3 +595,92 @@ def test_last_raw_result_no_lleva_notas_de_pantalla_y_default_runner_lo_usa(repo
 
     monkeypatch.setattr(om, "Orchestrator", _Orch)
     assert qe.default_runner(_case(type="absence"))[0] == "crudo"
+
+
+# ---------------------------------------------------------------------------
+# reporte: la métrica es afirmaciones sin respaldo + inferidas; comparación antes/después
+# ---------------------------------------------------------------------------
+
+COMPARE = {"compare": {"forced_agent": "architecture", "profile": "decision"}}
+
+
+def _runner4(items):
+    """Runner falso de 4 elementos: (salida, costo, ruta, last_claims) en orden; registra agente y perfil."""
+    it = iter(items)
+    calls = []
+
+    def run(case):
+        calls.append((case.forced_agent, case.forced_profile))
+        out, claims = next(it)
+        return out, 0.20, "forced", claims
+
+    run.calls = calls
+    return run
+
+
+def test_score_report_acierto_fallo_y_sin_claims():
+    c = _case(type="reporte", forced_agent="report", expect={"must_say": "sin evidencia"})
+    ok = qe.score_report(c, "Resumen: sin evidencia de ese módulo.", {"unsupported": 0, "inferred": 0})
+    assert ok.verdict == qe.VERDICT_OK and (ok.claims_unsupported, ok.claims_inferred) == (0, 0)
+    bad = qe.score_report(c, "Resumen: sin evidencia.", {"unsupported": 3, "inferred": 1})
+    assert bad.verdict == qe.VERDICT_FAIL and "3 sin respaldo, 1 inferidas" in bad.note and bad.claims_unsupported == 3
+    missing = qe.score_report(c, "Resumen con datos.", {"unsupported": 0, "inferred": 0})
+    assert missing.verdict == qe.VERDICT_FAIL and "no dice" in missing.note
+    assert qe.score_report(c, "x", None).verdict == qe.VERDICT_NA
+
+
+def test_reporte_evalua_con_claims_y_compara_antes_despues(repos):
+    c = _case(id="rep", type="reporte", forced_agent="report", expect=COMPARE)
+    runner = _runner4([
+        ("reporte", {"unsupported": 1, "inferred": 0}),  # corrida puntuada: report
+        ("análisis", {"unsupported": 4, "inferred": 2}),  # comparación: architecture/decision (no puntúa)
+    ])
+    report = qe.evaluate([c], repos, runs=1, max_usd=6, runner=runner, medians=MEDIANS)
+    assert runner.calls == [("report", None), ("architecture", "decision")]
+    r = report["results"][0]
+    assert r["verdict"] == qe.VERDICT_FAIL and r["runs"][0]["claims_unsupported"] == 1
+    assert r["compare"] == {"forced_agent": "architecture", "profile": "decision", "claims_unsupported": 4,
+                            "claims_inferred": 2, "cost_usd": 0.2, "runs": 1}
+    assert report["reporte_sin_respaldo"] == 1 and report["reporte_inferidas"] == 0 and report["spent_usd"] == 0.4
+    text = qe.format_report(report)
+    assert "sin respaldo 1 · inferidas 0" in text and "comparado architecture/decision: sin respaldo 4 · inferidas 2" in text
+    # proyección: la comparación cuesta una ruta forced más
+    assert qe.projected_cost(c, 1, MEDIANS) == 0.40 and qe.projected_cost(_case(type="reporte", forced_agent="report"), 1, MEDIANS) == 0.20
+
+
+def test_reporte_sin_compare_y_runner_de_tres_elementos_no_evaluable(repos):
+    c = _case(id="rep", type="reporte", forced_agent="report")
+    report = qe.evaluate([c], repos, runs=1, max_usd=6, runner=_runner(["texto"]), medians=MEDIANS)
+    r = report["results"][0]
+    assert r["verdict"] == qe.VERDICT_NA and "sin last_claims" in r["runs"][0]["note"] and r["compare"] is None
+    assert qe.validate(_case(type="reporte", expect={"compare": {"profile": "decision"}}), repos)[0] == qe.STATE_STALE
+    assert qe.validate(c, repos) == (qe.STATE_OK, "")
+
+
+def test_forced_profile_fija_el_perfil_solo_en_forzado(monkeypatch, tmp_path):
+    from minka.core.orchestrator import response_profile as rp
+    from minka.core.orchestrator.orchestrator import Orchestrator
+
+    for key, value in (("USE_BEDROCK", False), ("EVALUATOR_ENABLED", False), ("META_AGENT_ENABLED", False),
+                       ("OUTPUT_DIR", tmp_path / "out"), ("REPOS", {}), ("PROJECTS_DIR", tmp_path / "projects")):
+        monkeypatch.setattr(config, key, value, raising=False)
+
+    class _Agent:
+        def __init__(self):
+            self.name = "architecture_agent"
+            self.last_usage = {"agent": self.name, "model": "m", "requests": 1, "input_tokens": 1, "output_tokens": 1,
+                               "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
+
+        def run(self, task):
+            return "respuesta útil con detalle suficiente"
+
+    seen = []
+    for profile, expected in (("decision", rp.PROFILE_DECISION), ("inventado", rp.PROFILE_FULL), (None, rp.PROFILE_FULL)):
+        o = Orchestrator()
+        o.quiet = True
+        agent = _Agent()
+        monkeypatch.setattr(o, "_get_agent", lambda name, a=agent: a)
+        o.run("analiza en detalle el flujo completo de compra", forced_agent="architecture", forced_profile=profile)
+        seen.append((agent.response_profile, o.last_profile))
+        assert agent.response_profile == expected, (profile, agent.response_profile)
+    assert len(seen) == 3

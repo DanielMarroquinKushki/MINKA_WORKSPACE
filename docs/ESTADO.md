@@ -1,6 +1,6 @@
 # Estado de minka — qué es, cómo funciona y qué se ha comprobado
 
-Fecha: 2026-11-26 · versión del paquete 0.2.10 (última etiqueta publicada `v0.2.8`; la 0.2.9 no llevó etiqueta) · suite: ver `uv run pytest -q`.
+Fecha: 2026-11-26 · versión del paquete 0.2.11 (última etiqueta publicada `v0.2.8`; 0.2.9 y 0.2.10 no llevaron etiqueta) · suite: ver `uv run pytest -q`.
 Todo lo afirmado aquí se verifica en el código (`archivo:línea`), en los tests o en los informes de
 medición (`escaner_final.md`, `escaner_cierre.md`, `escaner_separacion.md`). Lo que no se pudo
 comprobar está marcado **no verificado**. Los ejemplos usan un "proyecto de ejemplo" con repos
@@ -337,6 +337,17 @@ respuesta dice "no existe", "no hay" o `[NO ENCONTRADO` y un repo no está en su
 - 0.2.10, duraciones: las formas de código reconocidas son las del stack Go del proyecto de referencia (`time.*`,
   `ExpiresIn`, `expires_in`, `RefreshExpiresIn`); otros stacks siguen solo por literal. Probado sin red (repo git
   temporal), no sobre respuestas reales.
+
+- 0.2.11, contradicciones entre pasos: detector determinista (`contradiction_check.py`) probado solo con
+  agentes falsos; ruido real **no medido** (10 de 371 corridas guardadas tienen plan de 2+ pasos y las previews
+  no conservan pares de pasos). Solo contador y línea tenue; no marca el texto.
+- 0.2.11, evals `reporte`: la métrica es afirmaciones sin respaldo + inferidas, no acierto; la comparación
+  report frente a architecture/decision está diseñada y probada con runner falso, **no ejecutada con modelo**;
+  los 5 casos reales van `sin revisar`. Relleno de `report_agent` en el encabezado **no confirmado** (14 días de
+  retención: 2 corridas).
+- 0.2.11, `knowledge init` Node: imports relativos y `package.json` probados con repo temporal; `--with-model`
+  (prosa redactada por el modelo) y la memoria con cuarentena (propuestas a `team/` con revisión) quedan
+  pendientes.
 
 **(c) No probadas**
 - Más de un usuario o máquina (todas las mediciones son de un dev; el onboarding ajeno fue una

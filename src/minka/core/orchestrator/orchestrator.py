@@ -30,6 +30,7 @@ from minka.core.orchestrator import (
     budget,
     citation_check,
     claim_check,
+    contradiction_check,
     response_profile,
     router,
 )
@@ -191,6 +192,7 @@ class Orchestrator:
             "checked": 0, "unsupported": 0, "blocks_proposed": 0, "truncated": 0, "doc": 0,
             "decisions_used": 0, "decisions_unsupported": 0,
             "inferred": 0, "inconsistent": 0, "risks_unsupported": 0,
+            "contradictory": 0,  # contradiction_check.py: entre pasos del mismo plan
         }
 
     def _verify_claims(self, result: str, request: str, agent) -> str:
@@ -231,6 +233,17 @@ class Orchestrator:
         self.last_claims["inconsistent"] += checked.claims_inconsistent
         self.last_claims["risks_unsupported"] += checked.risks_unsupported
         return checked.text
+
+    def _count_contradictions(self, result: str) -> None:
+        """Contradicciones del paso con los anteriores del plan (contradiction_check.py). Solo contador:
+        nada se marca en el texto. Best-effort, como el verificador."""
+        if not result or not self.state.steps or not getattr(config, "VERIFY_CLAIMS_ENABLED", True):
+            return
+        try:
+            previous = [s.get("result") or "" for s in self.state.steps]
+            self.last_claims["contradictory"] += contradiction_check.count(previous, result, self._citation_index())
+        except Exception:  # noqa: BLE001
+            pass
 
     def _citation_index(self) -> RepoIndex:
         repos = getattr(config, "REPOS", {}) or {}
@@ -604,7 +617,7 @@ class Orchestrator:
         agent.live_context_block = self._live_block()
         agent.decisions_block = self._decisions_block(request)
         agent.voice = None  # forzado: sin voz
-        self.last_profile = response_profile.profile_for(
+        self.last_profile = getattr(self, "forced_profile", None) or response_profile.profile_for(
             "info_direct" if brief else "forced", name, force_full=not brief
         )
         agent.response_profile = self.last_profile
@@ -633,8 +646,12 @@ class Orchestrator:
         use_llm_planner: bool = True,
         resume: bool = True,
         forced_agent: str = None,
+        forced_profile: str | None = None,
     ) -> str:
         self.last_run_ok = True
+        # Solo con forced_agent (evals reporte): perfil de respuesta fijado por el llamador. Va en el
+        # bloque user, nunca en el system: prompt_hash intacto.
+        self.forced_profile = forced_profile if forced_profile in response_profile.PROFILES else None
         self.last_usage = {"per_agent": [], "totals": {}}
         self.last_run_id = uuid.uuid4().hex
         self._rotate_agent_log_once()
@@ -976,6 +993,7 @@ class Orchestrator:
                 agent.response_profile = self.last_profile
                 result = agent.run(task_with_ctx)
                 result = self._verify_claims(result, request, agent)
+                self._count_contradictions(result)
                 self.state.record_step(step["agent"], step["task"], result)
                 self._record_usage(agent)
                 if self._agent_failed(agent):

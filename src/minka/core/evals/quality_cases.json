@@ -315,6 +315,77 @@
       "review": "revisado",
       "runs": 3,
       "repo_commit": {}
+    },
+    {
+      "id": "reporte-01",
+      "agent": "report_agent",
+      "forced_agent": "report",
+      "type": "reporte",
+      "review": "revisado",
+      "input": "Genera un resumen ejecutivo del flujo de autenticación del repo api: pasos, archivos y riesgos.",
+      "expect": {
+        "compare": {
+          "forced_agent": "architecture",
+          "profile": "decision"
+        }
+      }
+    },
+    {
+      "id": "reporte-02",
+      "agent": "report_agent",
+      "forced_agent": "report",
+      "type": "reporte",
+      "review": "revisado",
+      "input": "Genera un reporte con los riesgos del envío de transacciones del repo api, ordenados por severidad.",
+      "expect": {
+        "compare": {
+          "forced_agent": "architecture",
+          "profile": "decision"
+        }
+      }
+    },
+    {
+      "id": "reporte-03",
+      "agent": "report_agent",
+      "forced_agent": "report",
+      "type": "reporte",
+      "review": "revisado",
+      "input": "Genera un reporte de la decisión pendiente sobre el intercambio de llaves en el repo core: opciones y qué falta verificar.",
+      "expect": {
+        "compare": {
+          "forced_agent": "architecture",
+          "profile": "decision"
+        }
+      }
+    },
+    {
+      "id": "reporte-04",
+      "agent": "report_agent",
+      "forced_agent": "report",
+      "type": "reporte",
+      "review": "revisado",
+      "input": "Genera un reporte que compare el sender y el notifier del repo api: responsabilidades, dependencias y riesgos.",
+      "expect": {
+        "compare": {
+          "forced_agent": "architecture",
+          "profile": "decision"
+        }
+      }
+    },
+    {
+      "id": "reporte-05",
+      "agent": "report_agent",
+      "forced_agent": "report",
+      "type": "reporte",
+      "review": "revisado",
+      "input": "Genera un reporte del módulo de conciliación nocturna del repo api.",
+      "expect": {
+        "compare": {
+          "forced_agent": "architecture",
+          "profile": "decision"
+        },
+        "must_say": "sin evidencia"
+      }
     }
   ]
 }

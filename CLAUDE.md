@@ -111,6 +111,12 @@ quedamos?" al abrir la sesión responde con el contexto vivo sin modelo.
   con `HEALTH_MIN_RUNS`, `remove_orphan_locks` en rotación y purga, conftest que limpia toda variable que la app lea
   sin prefijo y aísla git, CI en `checkout@v7` / `setup-uv@v10.4.0`. Límites en `CHANGELOG.md` → 0.2.10: 10 marcas de
   símbolo sin resolver (regla propuesta, no aplicada) y set de oro que caduca al avanzar el ticket.
+- **0.2.11**: `contradiction_check.py` (negación de un símbolo citado antes, o cifras distintas en la misma cita;
+  solo contador `claims_contradictory` y línea tenue sin ⚠), `/blame archivo:a-b` en el REPL (`git_tools.git_blame`,
+  60 líneas / 8 KB, excluidos y redacción; no es tool del agente), evals `reporte` (métrica = sin respaldo +
+  inferidas; `expect.compare` antes/después; `forced_profile`), `knowledge init` para Node. Límites en
+  `CHANGELOG.md` → 0.2.11: ruido de contradicciones no medido (10 de 371 corridas con 2+ pasos), relleno de
+  report_agent no confirmado, `--with-model` y memoria con cuarentena pendientes.
 - **Búsqueda fuera del stack (0.2.7, `search_tools.py`)**: `grep_code`/`find_usages` con un nombre literal, glob
   del stack y 0 coincidencias recorren una vez `EXTRA_SEARCH_GLOBS` (`serverless.yml`, `*.yml`, `*.yaml`,
   `Makefile`, `*.sh`; `*.json` opcional por proyecto) saltando `EXTRA_SEARCH_SKIP` + `EXCLUDE_PATTERNS`

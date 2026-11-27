@@ -61,12 +61,35 @@ def _go_repo(root: Path, with_gomod: bool = True) -> Path:
     return repo
 
 
+def _node_repo(root: Path, with_pkg: bool = True) -> Path:
+    repo = root / ("svc-node" if with_pkg else "svc-node-nopkg")
+    (repo / "src" / "lib").mkdir(parents=True)
+    if with_pkg:
+        (repo / "package.json").write_text(
+            json.dumps({"name": "svc-node", "dependencies": {"express": "^4.0.0", "zod": "^3.0.0"},
+                        "workspaces": ["packages/*"]}),
+            encoding="utf-8",
+        )
+    (repo / "src" / "index.ts").write_text(
+        "import express from 'express';\nimport { a } from './lib/a';\nconst b = require('./lib/b');\n"
+        "import '../src/lib/a';\nexport const main = () => a() + b();\n",
+        encoding="utf-8",
+    )
+    (repo / "src" / "lib" / "a.ts").write_text("export const a = () => 1;\n", encoding="utf-8")
+    (repo / "src" / "lib" / "b.js").write_text("module.exports = () => 2;\n", encoding="utf-8")
+    (repo / "node_modules" / "express").mkdir(parents=True)
+    (repo / "node_modules" / "express" / "index.js").write_text("module.exports = require('./lib/x');\n", encoding="utf-8")
+    (repo / "README.md").write_text("# svc-node\n", encoding="utf-8")
+    _git_init(repo)
+    return repo
+
+
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     saved = dict(config.__dict__)
     data = tmp_path / "data"
     projects = data / "projects"
-    for name, stack, repo_fn in (("pyproj", "python", _py_repo), ("goproj", "go", _go_repo)):
+    for name, stack, repo_fn in (("pyproj", "python", _py_repo), ("goproj", "go", _go_repo), ("nodeproj", "node", _node_repo)):
         repo = repo_fn(tmp_path)
         (projects / name / "knowledge" / "extracted").mkdir(parents=True)
         (projects / name / "prompts").mkdir()
@@ -76,8 +99,9 @@ def world(tmp_path, monkeypatch):
     nomod = _go_repo(tmp_path, with_gomod=False)
     (projects / "gonomod" / "knowledge" / "extracted").mkdir(parents=True)
     (projects / "gonomod" / "config.py").write_text(f'STACK = "go"\nREPOS = {{"svc": {str(nomod)!r}}}\n', encoding="utf-8")
-    (projects / "nodeproj" / "knowledge").mkdir(parents=True)
-    (projects / "nodeproj" / "config.py").write_text('STACK = "node"\nREPOS = {}\n', encoding="utf-8")
+    nopkg = _node_repo(tmp_path, with_pkg=False)
+    (projects / "nodenopkg" / "knowledge" / "extracted").mkdir(parents=True)
+    (projects / "nodenopkg" / "config.py").write_text(f'STACK = "node"\nREPOS = {{"svc": {str(nopkg)!r}}}\n', encoding="utf-8")
     monkeypatch.setattr(config_loader, "_load_local_vars", lambda d: {"LLM_BACKEND": "anthropic"})
     monkeypatch.setattr(config_loader._base, "PROJECTS_DIR", projects)
     monkeypatch.setattr(config_loader._base, "DATA_DIR", data)
@@ -85,7 +109,8 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PROJECTS_DIR", projects, raising=False)
     monkeypatch.setattr(config, "DATA_DIR", data, raising=False)
     monkeypatch.setattr(config, "OUTPUT_DIR", data / "output", raising=False)
-    yield dict(data=data, projects=projects, py=tmp_path / "svc-py", go=tmp_path / "svc-go", nomod=nomod)
+    yield dict(data=data, projects=projects, py=tmp_path / "svc-py", go=tmp_path / "svc-go", nomod=nomod,
+               node=tmp_path / "svc-node", nopkg=nopkg)
     config.__dict__.clear()
     config.__dict__.update(saved)
 
@@ -180,10 +205,43 @@ def test_secreto_aborta_sin_escribir(world):
     assert not (world["data"] / "output").exists()
 
 
-def test_stack_node_no_soportado(world):
+def test_extract_node_imports_relativos_package_json_y_workspaces(world):
     cfg = config_loader.load_config("nodeproj")
-    with pytest.raises(ex.UnsupportedStack):
-        ex.build_draft(cfg, "nodeproj")
+    r = ex.build_draft(cfg, "nodeproj").repos[0]
+    assert r.module_name == "svc-node" and r.dependencies == 2 and r.workspaces == ["packages/*"]
+    assert r.ext_counts[".ts"] == 2 and r.ext_counts[".js"] == 1  # node_modules excluido
+    assert r.modules["src"].imports == [
+        ("./lib/a", "svc-node/src/index.ts:2"), ("./lib/b", "svc-node/src/index.ts:3"), ("../src/lib/a", "svc-node/src/index.ts:4"),
+    ]  # 'express' (externo) no se lista
+    assert r.modules["src/lib"].imports == [] and not any(ex.VERIFY in n for n in r.notes)
+
+
+def test_extract_node_sin_package_json_avisa_verificar(world):
+    cfg = config_loader.load_config("nodenopkg")
+    r = ex.build_draft(cfg, "nodenopkg").repos[0]
+    assert r.module_name is None and r.dependencies == 0 and r.workspaces == []
+    assert any(ex.VERIFY in n and "package.json" in n for n in r.notes)
+    assert r.modules["src"].imports[0] == ("./lib/a", "svc/src/index.ts:2")
+
+
+def test_scan_secrets_node_tokens_sin_valor():
+    # Construidos por concatenación: ninguna cadena con forma de token queda literal en el repo.
+    npm_tok = "npm_" + "A1b2" * 9
+    gh_tok = "ghp_" + "Zz9y" * 9
+    text = f"token: {npm_tok}\nGH={gh_tok}\n//registry.npmjs.org/:_authToken=" + "s3cr3t" * 3 + "\n"
+    hits = ex.scan_secrets(text, "svc-node/.npmrc")
+    assert [h.split(" ")[1] for h in hits] == ["(NPM_TOKEN)", "(GITHUB_TOKEN)", "(NPMRC_AUTH_TOKEN)"]
+    assert all(h.startswith("svc-node/.npmrc:") for h in hits)
+    assert npm_tok not in " ".join(hits) and gh_tok not in " ".join(hits) and "s3cr3t" not in " ".join(hits)
+
+
+def test_render_node_declara_paquete_y_workspaces(world):
+    cfg = config_loader.load_config("nodeproj")
+    draft = ex.build_draft(cfg, "nodeproj")
+    text = draft.architecture
+    assert "Paquete declarado en svc-node/package.json:1 · dependencies: 2" in text
+    assert "Workspaces (svc-node/package.json:1): packages/*" in text and "node_modules" not in text
+    assert "importa `./lib/a` — svc-node/src/index.ts:2" in text and "Módulo Go" not in text
 
 
 # ---------------------------------------------------------------------------
@@ -230,9 +288,12 @@ def test_cli_secreto_aborta_con_ruta_sin_valor(world):
     assert not (world["data"] / "output" / "knowledge_draft").exists()
 
 
-def test_cli_node_mensaje_claro(world):
-    result = _run(["knowledge", "init", "--project", "nodeproj"])
-    assert result.exit_code == 2 and "no soportado aún" in result.output
+def test_cli_node_apply_knowledge_check_cero_rotas(world):
+    result = _run(["knowledge", "init", "--project", "nodeproj", "--apply", "--yes"])
+    assert result.exit_code == 0, result.output
+    assert "rotas: 0" in result.output
+    text = _draft(world, "nodeproj")
+    assert "svc-node/src/index.ts:2" in text and "node_modules" not in text
 
 
 def test_cli_go_apply_knowledge_check_cero_rotas(world):

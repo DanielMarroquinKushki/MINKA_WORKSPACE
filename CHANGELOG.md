@@ -1,5 +1,41 @@
 # Cambios
 
+## 0.2.11 — contradicciones entre pasos, /blame, evals de reporte, knowledge init para Node
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): nada de esto toca schemas, `AGENT_TOOLS` ni prompts.
+
+- **Contradicciones entre pasos** (`core/orchestrator/contradiction_check.py`, post-respuesta y determinista):
+  (a) un paso niega ("no existe", "no hay", "no se encontró"…) un símbolo en backticks que un paso anterior citó
+  en una línea `archivo:línea` cuyo texto fuente lo contiene (la negación se acota a su cláusula: `;`, `:`, `.`);
+  (b) la misma cita en dos pasos con cifras distintas (variante intra-run de `ConsistencyMemory`). Solo cuenta:
+  `claims_contradictory` en el registro, el agregado y `minka stats`, y la línea tenue "contradicciones entre
+  pasos: N" sin ⚠, solo si N > 0. Nada se marca en el texto.
+- **`/blame archivo:a-b`** en el REPL (`main.blame_text` → `git_tools.git_blame`): `git blame -L a,b --date=short`
+  con `_run_git` (30 s), archivo excluido → mensaje sin contenido, rango inválido → error, tope de 60 líneas y
+  8 KB con nota, salida por `security.redact`, solo archivos resueltos en `REPOS`. No es tool del agente.
+- **Evals de tipo `reporte`** (`quality_evals.py`): la métrica principal es `claims_unsupported` + `claims_inferred`
+  de `last_claims` por corrida (acierto solo si ambos son 0 y, si hay `must_say`, lo dice); `default_runner`
+  devuelve también `last_claims` (los runners de 3 elementos siguen valiendo: no evaluable). `expect.compare`
+  `{forced_agent, profile}` corre la misma pregunta con otro agente y perfil (antes/después) y se informa al lado
+  sin puntuar; entra en la proyección y el gasto (`--runs 1`, `--max-usd 6`). `Orchestrator.run(forced_profile=)` y
+  `EvalCase.forced_profile` fijan el perfil solo en modo forzado (bloque user, no system). Plantilla genérica: 5
+  casos `reporte` (30 en total). Comparación con modelo: NO ejecutada.
+- **`knowledge init` para Node** (`extractor._node_imports`): `package.json` (name, dependencies, workspaces) e
+  imports relativos (`from './x'`, `import './x'`, `require('./x')`) con cita `archivo:línea`; los externos no se
+  listan; árbol con `.ts/.js`; 3 patrones de secretos nuevos (`NPM_TOKEN`, `GITHUB_TOKEN`, `NPMRC_AUTH_TOKEN`) que
+  abortan el borrador como los demás. Bloqueo de node retirado. `--with-model` NO implementado.
+
+### Límites
+- Ruido de las contradicciones no medido: solo 10 de 371 corridas guardadas tienen plan de 2+ pasos y las vistas
+  previas no conservan pares de pasos. La regla (a) exige que el símbolo esté en la línea citada del fuente vivo;
+  la (b) compara cifras por cita escrita. Probado solo con agentes falsos.
+- Relleno de `report_agent` en el encabezado no confirmado: `agent_runs` retiene 14 días (2 corridas, ambas con
+  título genérico), no un mes.
+- Casos `reporte` reales: 5 `sin revisar`, con hechos verificados por `git grep -w` y sin corrida con modelo; los
+  `anchor` son informativos (no caducan el caso).
+- `/blame` muestra autor y fecha del commit: no entra al modelo ni a disco, pero sí a pantalla.
+- Pendientes: `--with-model` en `knowledge init` y la memoria con cuarentena (propuestas a `team/` con revisión).
+
 ## 0.2.10 — duraciones en forma de código, salud con corridas mínimas, locks huérfanos, suite hermética, CI en Node 24
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60). La 0.2.9 nunca llevó etiqueta: todo lo suyo sale con `v0.2.10`.

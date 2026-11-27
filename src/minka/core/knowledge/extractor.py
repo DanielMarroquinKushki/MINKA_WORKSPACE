@@ -1,6 +1,6 @@
 """extractor — parte determinista de `minka knowledge init` (diseño: docs/diseño-ciclo5-knowledge-init.md).
 
-Por cada repo de config.REPOS y según el STACK del proyecto (python | go):
+Por cada repo de config.REPOS y según el STACK del proyecto (python | go | node):
   árbol a profundidad 3 con conteo por extensión · módulos (carpetas con código) y sus imports
   internos (python: ast; go: imports del módulo declarado en go.mod) · README y manifiesto ·
   `git log -n 20`. Cada afirmación lleva `alias/ruta:línea` verificada con RepoIndex; si no se
@@ -50,6 +50,10 @@ SECRET_PATTERNS: list[tuple[str, str]] = [
     ("LONG_HEX", r"\b[A-Fa-f0-9]{40,}\b"),
     ("LONG_BASE64", r"[A-Za-z0-9+/]{40,}={0,2}"),
     ("CREDENTIAL_ASSIGN", r"(?i)\b(password|passwd|secret|token|api_key)\s*[:=]\s*[\"'][^\"']{8,}[\"']"),
+    # Node: token de npm, token personal de GitHub y el _authToken de un .npmrc.
+    ("NPM_TOKEN", r"\bnpm_[A-Za-z0-9]{36}\b"),
+    ("GITHUB_TOKEN", r"\bghp_[A-Za-z0-9]{36}\b"),
+    ("NPMRC_AUTH_TOKEN", r"_authToken\s*=\s*\S{8,}"),
 ]
 _SECRET_RES = [(sid, re.compile(rx)) for sid, rx in SECRET_PATTERNS]
 _INTERESTING_EXT = (".md", ".yml", ".yaml", ".json", ".toml", ".mod", ".txt")
@@ -84,7 +88,9 @@ class RepoFacts:
     modules: dict[str, ModuleFacts] = field(default_factory=dict)
     readme: str | None = None  # cita del README
     manifest: str | None = None  # cita del manifiesto
-    module_name: str | None = None  # go: módulo del go.mod
+    module_name: str | None = None  # go: módulo del go.mod; node: name del package.json
+    dependencies: int = 0  # node: entradas de dependencies en package.json
+    workspaces: list[str] = field(default_factory=list)  # node: workspaces del package.json
     git_log: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     files_read: int = 0
@@ -275,11 +281,54 @@ def _go_imports(root: Path, alias: str, index: RepoIndex, facts: RepoFacts, cfg=
                 mod.imports.append((target, f"{alias}/{rel}:{n} {VERIFY}"))
 
 
+_NODE_IMPORT_RE = re.compile(
+    r"""(?:\bfrom\s+|\bimport\s+|\brequire\(\s*)['"](\.{1,2}/[^'"]+)['"]"""
+)
+
+
+def _node_imports(root: Path, alias: str, index: RepoIndex, facts: RepoFacts, cfg=None) -> None:
+    """package.json (name, dependencies, workspaces) e imports RELATIVOS (`from './x'`, `import './x'`,
+    `require('./x')`) de los .ts/.js; los paquetes externos no se listan."""
+    pkg = root / "package.json"
+    data: dict = {}
+    text = safe_read(pkg, root) if pkg.is_file() else None
+    if text:
+        try:
+            data = json.loads(text)
+        except ValueError:
+            facts.notes.append(f"{alias}/package.json: no se pudo parsear (JSON inválido)")
+        facts.files_read += 1
+    if isinstance(data, dict):
+        facts.module_name = data.get("name") if isinstance(data.get("name"), str) else None
+        deps = data.get("dependencies")
+        facts.dependencies = len(deps) if isinstance(deps, dict) else 0
+        ws = data.get("workspaces")
+        if isinstance(ws, dict):
+            ws = ws.get("packages")
+        facts.workspaces = [w for w in ws if isinstance(w, str)] if isinstance(ws, list) else []
+    if not facts.module_name:
+        facts.notes.append(f"{alias}: sin package.json legible; nombre y dependencias quedan {VERIFY}")
+    for f in stacks.code_files(root, cfg, extra_skip=tuple(EXCLUDED_DIRS)):
+        src = safe_read(f, root)
+        if src is None:
+            continue
+        facts.files_read += 1
+        rel = f.relative_to(root).as_posix()
+        mod_dir = f.parent.relative_to(root).as_posix() or "."
+        mod = facts.modules.setdefault(mod_dir, ModuleFacts(path=mod_dir))
+        mod.files += 1
+        for n, line in enumerate(src.splitlines(), 1):
+            for m in _NODE_IMPORT_RE.finditer(line):
+                mod.imports.append((m.group(1), _cite(index, alias, rel, n)))
+
+
 def extract_repo(alias: str, root: Path, profile: stacks.StackProfile, index: RepoIndex, cfg=None) -> RepoFacts:
     facts = RepoFacts(alias=alias, root=root, stack=profile.name, commit=_git(root, "rev-parse", "--short=12", "HEAD") or "sin-git")
     facts.tree, facts.ext_counts = _tree(root, profile)
     if profile.name == "python":
         _python_imports(root, alias, index, facts, cfg)
+    elif profile.name == "node":
+        _node_imports(root, alias, index, facts, cfg)
     else:
         _go_imports(root, alias, index, facts, cfg)
     for name in ("README.md", "readme.md", "README.rst", "README"):
@@ -289,7 +338,7 @@ def extract_repo(alias: str, root: Path, profile: stacks.StackProfile, index: Re
             break
     if (root / profile.deps_file).is_file() and safe_read(root / profile.deps_file, root) is not None:
         facts.manifest = _cite(index, alias, profile.deps_file, 1)
-        if profile.name != "go":  # go.mod ya se contó al leer el módulo
+        if profile.name == "python":  # go.mod y package.json ya se contaron al leer el módulo
             facts.files_read += 1
     log = _git(root, "log", f"-n{GIT_LOG_N}", "--format=%h %cs %s")
     facts.git_log = [ln[:120] for ln in log.splitlines()] if log else []
@@ -327,7 +376,11 @@ def render_architecture(project: str, repos: list[RepoFacts], generated_at: str)
             out.append(f"- Manifiesto: {r.manifest}")
         if r.readme:
             out.append(f"- README: {r.readme}")
-        if r.module_name:
+        if r.module_name and r.stack == "node":
+            out.append(f"- Paquete declarado en {r.alias}/package.json:1 · dependencies: {r.dependencies}")
+            if r.workspaces:
+                out.append(f"- Workspaces ({r.alias}/package.json:1): {', '.join(r.workspaces)}")
+        elif r.module_name:
             out.append(f"- Módulo Go declarado en {r.alias}/go.mod:1")
         total = sum(r.ext_counts.values())
         out.append(f"- Archivos indexables: {total} (" + ", ".join(f"{k} ×{v}" for k, v in sorted(r.ext_counts.items())) + ")")
@@ -403,9 +456,9 @@ class Draft:
 def build_draft(cfg, project: str, now: datetime | None = None) -> Draft:
     """Extrae, escanea secretos y renderiza. Lanza UnsupportedStack / SecretFound sin escribir."""
     profile = stacks.profile(cfg)
-    if profile.name not in ("python", "go"):
+    if profile.name not in ("python", "go", "node"):
         raise UnsupportedStack(
-            f"STACK '{profile.name}' no soportado aún en knowledge init (hoy: python, go)."
+            f"STACK '{profile.name}' no soportado aún en knowledge init (hoy: python, go, node)."
         )
     repos_cfg = {k: v for k, v in (getattr(cfg, "REPOS", {}) or {}).items() if v}
     index = RepoIndex(repos_cfg)

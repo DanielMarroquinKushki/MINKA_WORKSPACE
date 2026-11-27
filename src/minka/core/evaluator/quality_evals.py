@@ -35,7 +35,11 @@ from minka.core.tools.analysis import citations as cit
 from minka.core.tools.analysis.freshness import changed_files, git_head
 
 SOURCE = "eval_quality"
-TYPES = ("legacy", "existence", "location", "count", "absence", "consistency")
+TYPES = ("legacy", "existence", "location", "count", "absence", "consistency", "reporte")
+# reporte: la métrica principal es afirmaciones sin respaldo + inferidas (last_claims del orquestador),
+# no el acierto por palabras. expect.compare = {"forced_agent": ..., "profile": ...} corre la misma
+# pregunta con otro agente/perfil (antes/después) y se informa al lado, sin puntuar.
+REPORT_AGENT = "report"
 COMMIT_TYPES = ("location", "consistency")
 TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "evals" / "quality_cases.json"
 DEFAULT_MAX_USD = 6.0
@@ -62,6 +66,8 @@ class RunResult:
     cited_real: list[str] = field(default_factory=list)  # rutas reales, para comparar con los anchor
     anchor_ok: bool | None = None  # consistency: ¿la corrida citó todos los anchor?
     values: dict[str, list[str]] = field(default_factory=dict)  # cita → identificadores/cifras de esa línea
+    claims_unsupported: int = 0  # reporte: afirmaciones sin respaldo (last_claims["unsupported"])
+    claims_inferred: int = 0  # reporte: herramientas nombradas sin ejecutar (last_claims["inferred"])
 
 
 @dataclass
@@ -77,6 +83,7 @@ class CaseResult:
     anchor_derived: bool = False
     support_jaccard: float | None = None  # archivos de apoyo entre corridas: informativo, no puntúa
     reason: str = ""  # motivo del fallo / no evaluable
+    compare: dict | None = None  # reporte: {forced_agent, profile, claims_unsupported, claims_inferred, cost_usd, runs}
 
 
 # -- git grep ---------------------------------------------------------------------------------------
@@ -189,6 +196,10 @@ def validate(case: EvalCase, repos: dict) -> tuple[str, str]:
             return STATE_STALE, "el símbolo esperado ya no está en el archivo"
         if not symbol_defined(text, exp["symbol"]):
             return STATE_STALE, "el símbolo se menciona pero no está DEFINIDO (func/type/const/var) en el archivo"
+    if case.type == "reporte":
+        cmp = exp.get("compare")
+        if cmp is not None and not (isinstance(cmp, dict) and cmp.get("forced_agent")):
+            return STATE_STALE, "expect.compare exige forced_agent (y opcionalmente profile)"
     if case.type in ("existence", "count"):
         if not exp.get("grep"):
             return STATE_STALE, f"{case.type} exige expect.grep"
@@ -299,6 +310,8 @@ def score(case: EvalCase, output: str, repos: dict) -> RunResult:
             return RunResult(VERDICT_NA, note=f"{len(nums)} números candidatos, se esperaba 1", cited_files=files)
         ok = abs(nums[0] - total) <= int(exp.get("tolerance", 0))
         return RunResult(VERDICT_OK if ok else VERDICT_FAIL, note=f"dijo {nums[0]}, real {total}", cited_files=files)
+    if case.type == "reporte":
+        return RunResult(VERDICT_NA, note="se decide con last_claims (score_report)", cited_files=files)
     if case.type == "absence":
         phrases = exp.get("must_say") or list(ABSENCE_PHRASES)
         if any(p.lower() in output.lower() for p in phrases):
@@ -315,6 +328,35 @@ def score(case: EvalCase, output: str, repos: dict) -> RunResult:
         return RunResult(VERDICT_OK, note="se decide entre corridas", cited_files=files,
                          cited_real=sorted(cited), values=values)
     return RunResult(VERDICT_NA, note=f"type desconocido {case.type}")
+
+
+def score_report(case: EvalCase, output: str, claims: dict | None) -> RunResult:
+    """reporte: acierta si no hay afirmaciones sin respaldo ni inferidas (y dice `must_say`, si lo hay).
+    Sin `claims` (runner sin orquestador) → no evaluable."""
+    from minka.core.orchestrator.claim_check import strip_marks
+
+    if claims is None:
+        return RunResult(VERDICT_NA, note="sin last_claims: el runner no los devolvió")
+    unsupported = int(claims.get("unsupported") or 0)
+    inferred = int(claims.get("inferred") or 0)
+    rr = RunResult(VERDICT_OK, claims_unsupported=unsupported, claims_inferred=inferred)
+    must_say = (case.expect or {}).get("must_say")
+    phrases = [must_say] if isinstance(must_say, str) else list(must_say or [])
+    clean = strip_marks(output).lower()
+    if phrases and not any(p.lower() in clean for p in phrases):
+        rr.verdict, rr.note = VERDICT_FAIL, f"no dice {phrases[0]!r}"
+    if unsupported or inferred:
+        rr.verdict = VERDICT_FAIL
+        rr.note = (rr.note + " · " if rr.note else "") + f"{unsupported} sin respaldo, {inferred} inferidas"
+    return rr
+
+
+def compare_case(case: EvalCase) -> EvalCase | None:
+    """Copia del caso para la corrida de comparación (expect.compare): otro agente forzado y perfil."""
+    cmp = (case.expect or {}).get("compare") if case.type == "reporte" else None
+    if not cmp:
+        return None
+    return case.model_copy(update={"forced_agent": cmp["forced_agent"], "forced_profile": cmp.get("profile")})
 
 
 def _resolve_anchors(anchors: list[str], roots: dict[str, Path]) -> dict[str, str | None]:
@@ -440,14 +482,26 @@ def expected_route(case: EvalCase) -> str:
 
 def projected_cost(case: EvalCase, runs: int, medians: dict[str, float]) -> float:
     route = expected_route(case)
-    return runs * float(medians.get(route, medians.get("other", DEFAULT_ROUTE_COST["other"])))
+    per_run = float(medians.get(route, medians.get("other", DEFAULT_ROUTE_COST["other"])))
+    if compare_case(case) is not None:  # la corrida de comparación también cuesta
+        per_run += float(medians.get("forced", DEFAULT_ROUTE_COST["forced"]))
+    return runs * per_run
+
+
+def _call_runner(runner, case: EvalCase) -> tuple[str, float, str | None, dict | None]:
+    """Acepta runners de 3 (salida, costo, ruta) o 4 elementos (+ last_claims)."""
+    res = runner(case)
+    output, cost, router_name = res[0], res[1], res[2]
+    claims = res[3] if len(res) > 3 else None
+    return output, cost, router_name, claims
 
 
 # -- runner ----------------------------------------------------------------------------------------
 
 
-def default_runner(case: EvalCase) -> tuple[str, float, str | None]:
-    """Sesión nueva por corrida: Orchestrator limpio, sin historial, source eval_quality."""
+def default_runner(case: EvalCase) -> tuple[str, float, str | None, dict]:
+    """Sesión nueva por corrida: Orchestrator limpio, sin historial, source eval_quality. Devuelve
+    también `last_claims` (reporte)."""
     from minka.core.orchestrator.orchestrator import Orchestrator
 
     orch = Orchestrator()
@@ -456,7 +510,10 @@ def default_runner(case: EvalCase) -> tuple[str, float, str | None]:
     previous = os.environ.get(SOURCE_ENV)
     os.environ[SOURCE_ENV] = SOURCE
     try:
-        output = orch.run(case.input, forced_agent=case.forced_agent)
+        kwargs = {"forced_agent": case.forced_agent}
+        if case.forced_profile:  # solo si el caso lo pide: los orquestadores falsos de los tests no lo conocen
+            kwargs["forced_profile"] = case.forced_profile
+        output = orch.run(case.input, **kwargs)
     finally:
         if previous is None:
             os.environ.pop(SOURCE_ENV, None)
@@ -465,7 +522,8 @@ def default_runner(case: EvalCase) -> tuple[str, float, str | None]:
     record = getattr(orch, "last_run_record", None) or {}
     # Se puntúa la respuesta cruda (sin "Búsqueda sobre" ni "respuesta acotada"); strip_marks queda de defensa.
     raw = getattr(orch, "last_raw_result", "") or ""
-    return raw or output or "", float(record.get("cost_usd") or 0.0), record.get("router")
+    claims = dict(getattr(orch, "last_claims", None) or {})
+    return raw or output or "", float(record.get("cost_usd") or 0.0), record.get("router"), claims
 
 
 def evaluate(
@@ -499,9 +557,10 @@ def evaluate(
             cr.state, cr.note = STATE_SKIPPED, stopped
             results.append(cr)
             continue
+        comparison = compare_case(case)
         for _ in range(n):
             try:
-                output, cost, router_name = runner(case)
+                output, cost, router_name, claims = _call_runner(runner, case)
             except Exception as exc:  # noqa: BLE001 — una corrida caída no tumba el set
                 cr.runs.append(RunResult(VERDICT_NA, note=f"error: {type(exc).__name__}"))
                 continue
@@ -509,6 +568,8 @@ def evaluate(
 
             if INTERRUPTED_PREFIX in (output or "") or (output or "").strip() == EMPTY_RESPONSE:
                 rr = RunResult(VERDICT_NA, note="corrida interrumpida o vacía: no cuenta")
+            elif case.type == "reporte":
+                rr = score_report(case, output, claims)
             else:
                 rr = score(case, output, repos)
             rr.cost_usd, rr.router = cost, router_name
@@ -517,6 +578,23 @@ def evaluate(
             if spent > max_usd:
                 stopped = f"tope ${max_usd:.2f} superado: gastado ${spent:.2f}"
                 break
+            if comparison is not None:
+                # Antes/después: misma pregunta con otro agente y perfil; solo se informa, no puntúa.
+                try:
+                    _, c_cost, _, c_claims = _call_runner(runner, comparison)
+                except Exception as exc:  # noqa: BLE001
+                    c_cost, c_claims = 0.0, {"error": type(exc).__name__}
+                cmp = cr.compare or {"forced_agent": comparison.forced_agent, "profile": comparison.forced_profile,
+                                     "claims_unsupported": 0, "claims_inferred": 0, "cost_usd": 0.0, "runs": 0}
+                cmp["claims_unsupported"] += int((c_claims or {}).get("unsupported") or 0)
+                cmp["claims_inferred"] += int((c_claims or {}).get("inferred") or 0)
+                cmp["cost_usd"] = round(cmp["cost_usd"] + c_cost, 4)
+                cmp["runs"] += 1
+                cr.compare = cmp
+                spent += c_cost
+                if spent > max_usd:
+                    stopped = f"tope ${max_usd:.2f} superado: gastado ${spent:.2f}"
+                    break
         if case.type == "consistency":
             cc_ = consolidate_consistency(case, cr.runs, repos)
             cr.verdict, cr.unstable, cr.anchor, cr.anchor_derived = cc_.verdict, cc_.unstable, cc_.anchor, cc_.anchor_derived
@@ -543,6 +621,9 @@ def evaluate(
         "omitidos_por_tope": sum(1 for r in results if r.state == STATE_SKIPPED),
         "no_evaluables": sum(1 for r in results if r.state == STATE_OK and r.verdict == VERDICT_NA),
         "inestables": sum(1 for r in results if r.unstable),
+        # reporte: la métrica principal, sumada sobre todas las corridas puntuadas de ese tipo.
+        "reporte_sin_respaldo": sum(x.claims_unsupported for r in results if r.type == "reporte" for x in r.runs),
+        "reporte_inferidas": sum(x.claims_inferred for r in results if r.type == "reporte" for x in r.runs),
         "medianas_ruta": medians,
         "results": [asdict(r) for r in results],
     }
@@ -562,6 +643,13 @@ def format_report(report: dict) -> str:
         extra = f" · {r['note']}" if r.get("note") else ""
         if r.get("reason"):
             extra += f" · {r['reason']}"
+        if r.get("type") == "reporte" and r.get("runs"):
+            extra += (f" · sin respaldo {sum(x.get('claims_unsupported') or 0 for x in r['runs'])}"
+                      f" · inferidas {sum(x.get('claims_inferred') or 0 for x in r['runs'])}")
+            if r.get("compare"):
+                c = r["compare"]
+                extra += (f" · comparado {c.get('forced_agent')}/{c.get('profile') or 'default'}: sin respaldo "
+                          f"{c.get('claims_unsupported')} · inferidas {c.get('claims_inferred')} (${c.get('cost_usd', 0):.2f})")
         if r.get("anchor"):
             oks = [x.get("anchor_ok") for x in r.get("runs", []) if x.get("anchor_ok") is not None]
             extra += f" · anchor{' derivado' if r.get('anchor_derived') else ''} {len(r['anchor'])} · corridas con anchor {sum(1 for o in oks if o)}/{len(oks)}"

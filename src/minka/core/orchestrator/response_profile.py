@@ -31,6 +31,7 @@ PROFILE_EXPLORE = "exploratorio"
 PROFILE_DECISION = "decision"  # último paso de un plan de varios agentes
 PROFILE_FULL = "completo"
 PROFILE_REPORT = "reporte"
+PROFILES = (PROFILE_BRIEF, PROFILE_EXPLORE, PROFILE_DECISION, PROFILE_FULL, PROFILE_REPORT)
 
 BRIEF_ROUTERS = ("info_direct",)
 # Exploratorio: pasó por el planner (router llm) y el plan es solo architecture_agent.

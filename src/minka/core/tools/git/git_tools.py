@@ -73,6 +73,37 @@ def git_log(repo_path: str, n: int = 10) -> str:
     return out or "[sin commits]"
 
 
+BLAME_MAX_LINES = 60
+BLAME_MAX_BYTES = 8_000
+
+
+def git_blame(repo_path: str, path: str, start: int, end: int | None = None) -> str:
+    """`git blame -L start,end --date=short -- path`, acotado. Archivo excluido por política → mensaje
+    sin contenido; rango inválido → ERROR; más de BLAME_MAX_LINES líneas o BLAME_MAX_BYTES → se recorta
+    con nota; la salida pasa por `security.redact`. Solo la usa el REPL (/blame): no está en
+    AGENT_TOOLS ni en el schema de tools, así que prompt_hash no cambia."""
+    from minka.core import security
+
+    if security.is_excluded(path):
+        return security.excluded_result(path)
+    end = end or start
+    if start < 1 or end < start:
+        return f"ERROR: rango inválido {start}-{end}"
+    notes: list[str] = []
+    if end - start + 1 > BLAME_MAX_LINES:
+        end = start + BLAME_MAX_LINES - 1
+        notes.append(f"rango recortado a {BLAME_MAX_LINES} líneas")
+    code, out, err = _run_git(repo_path, ["blame", "-L", f"{start},{end}", "--date=short", "--", path])
+    if code != 0:
+        return f"ERROR git blame: {security.redact(err)[0]}"
+    raw = out.encode("utf-8")
+    if len(raw) > BLAME_MAX_BYTES:
+        out = raw[:BLAME_MAX_BYTES].decode("utf-8", errors="ignore").rsplit("\n", 1)[0]
+        notes.append(f"salida recortada a {BLAME_MAX_BYTES // 1000} KB")
+    text, _ = security.redact(out)
+    return text + (f"\n[{'; '.join(notes)}]" if notes else "")
+
+
 def current_branch(repo_path: str) -> str:
     """Rama actual del repo."""
     code, out, err = _run_git(repo_path, ["rev-parse", "--abbrev-ref", "HEAD"])
