@@ -1,5 +1,46 @@
 # Cambios
 
+## 0.2.15 — `minka verificar` (go build + go vet sobre una foto del repo) y cobertura declarada ("declarado sin leer")
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS` ni `MODELS`.
+
+- **`minka verificar [repo]`** (`core/verify.py`, v1: solo build y vet). Por cada repo de REPOS (o el alias dado, también
+  `--repo`): foto con `git stash create` (los cambios de archivos rastreados sin commitear; si está vacío, HEAD), montada
+  con `git worktree add --detach` en un temporal; ahí `go build -o <tmp>/bin/ ./...` y `go vet ./...` con un entorno
+  mínimo: PATH y TMPDIR del shell, HOME temporal, GOCACHE y GOMODCACHE existentes (`go env`), `CGO_ENABLED=0`,
+  `GOTOOLCHAIN=local`; con `vendor/` → `GOFLAGS=-mod=vendor`, sin él → `GOPROXY=off` y, antes de compilar, la lista de
+  `require` de go.mod que no están en GOMODCACHE (lo que pediría red), sin descargar nada. En macOS con `sandbox-exec`
+  los comandos corren con `(deny network*)` (probado a mano: build y vet pasan y GOCACHE sigue sirviendo). Nunca
+  `go test` ni `go generate`; tope 300 s por repo, compartido entre build y vet. Salida por repo:
+  `alias: ok | fallo (fase) | omitido (motivo)`, las notas de la foto (cambios sin commitear, archivos sin seguimiento
+  fuera, vendor o módulos fuera del caché, sandbox, segundos) y las primeras 20 líneas de error por `security.redact`
+  (la ruta del worktree se muestra como el alias). Limpieza en `finally`, también ante Ctrl-C: `git worktree remove
+  --force` + `prune` y borrado del temporal; el árbol de trabajo del repo real no se toca. Exit 1 si algún repo falla,
+  2 si no se verificó ninguno (sin go, sin go.mod, alias desconocido, REPOS vacío). Tests: `tests/test_verificar.py`
+  (módulo válido, error de compilación con limpieza, stash create con cambios sin commitear y origen intacto, módulo
+  fuera del caché sin descarga, sin go, Ctrl-C, timeout, redacción, CLI); los que compilan se omiten sin `go` en el PATH.
+- **Cobertura declarada** (`core/orchestrator/coverage_check.py`, v1). Durante cada paso `BaseAgent` guarda EN MEMORIA
+  las rutas vistas (`seen_paths`: el `path` ya resuelto de `read_file` y `grep_code`, y toda ruta con extensión del
+  stack que aparezca en el resultado de cualquier tool; nada va al usage, al log ni a disco). Al cerrar el paso se
+  cuentan las citas de la respuesta cuyo archivo se resuelve en REPOS y no está entre las vistas: `claims_unread` en
+  el registro, el agregado y `minka stats` ("declarado sin leer: N") y la línea tenue "declarado sin leer: N" sin ⚠,
+  solo si N > 0. Una cita ambigua se da por vista; lo que no resuelve (knowledge `.md`, rutas inexistentes, literales
+  entre comillas, bloques ```) no cuenta; un agente sin `seen_paths` (falso) no cuenta. También con `--agent` y bridge.
+  Nada se marca en el texto. Tests: `tests/test_cobertura_declarada.py`.
+
+### Límites
+- `verificar` ignora los archivos sin seguimiento (dice cuántos quedan fuera) y no ejecuta tests ni `go generate`: un
+  repo "ok" compila y pasa vet, nada más. Los repos sin `vendor/` dependen de lo que ya haya en GOMODCACHE: si falta
+  un módulo el resultado es "fallo" con la lista de lo que pediría red, no una descarga. `git stash create` y
+  `git worktree add` escriben objetos y metadatos bajo `.git/` del repo real (nunca en el árbol de trabajo).
+  `sandbox-exec` está deprecado por Apple: si falta, los comandos corren sin sandbox y la salida lo dice. Probado
+  sobre módulos temporales de un archivo, no sobre los repos reales ni con `vendor/` real.
+- "declarado sin leer" es heurístico: una ruta que salió en un listado o en un `grep` cuenta como vista aunque el
+  agente no la haya abierto, y el registro es por paso (una cita a un archivo leído en el paso anterior del plan cuenta
+  como no vista). Ruido y precisión sin medir: no hay corpus de bugs sembrados ni corrida con modelo tras el cambio.
+- No implementado: relanzar al agente cuando N > 0, "leído sin usar", `go test` en `verificar`.
+- Pospuestos: embedder multilingüe para el índice RAG y skills por proyecto.
+
 ## 0.2.14 — extra [rag] en toda instalación, doctor bloqueante sin chromadb, semantic_search con salida útil
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas ni `AGENT_TOOLS`.

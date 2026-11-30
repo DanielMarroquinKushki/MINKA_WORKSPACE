@@ -651,6 +651,11 @@ def _print_run_summary(orchestrator, quiet: bool) -> None:
             stderr_console.print(
                 f"contradicciones entre pasos: {record['claims_contradictory']}", markup=False, highlight=False, style="dim"
             )
+        # Citas a archivos que el agente no vio en la corrida (coverage_check.py): solo si hubo, sin ⚠.
+        if record.get("claims_unread"):
+            stderr_console.print(
+                f"declarado sin leer: {record['claims_unread']}", markup=False, highlight=False, style="dim"
+            )
         # Secretos redactados en knowledge/contexto antes de viajar al modelo (solo conteo).
         if record.get("security_input_redacted"):
             stderr_console.print(
@@ -1345,6 +1350,7 @@ def stats(
         f"{agg['claims_unsupported']}/{agg['claims_checked']} (doc {agg['claims_doc']}, "
         f"bloques propuestos {agg['blocks_proposed']})"
         f"     contradicciones entre pasos: {agg['claims_contradictory']}"
+        f"     declarado sin leer: {agg['claims_unread']}"
         f"     salidas cortadas: {agg['truncated_outputs']}"
         f"     excluidos por política: {agg['security_excluded']}     redacciones: "
         f"{' · '.join(f'{k} {v}' for k, v in sorted(agg['redactions'].items())) or 0}"
@@ -1691,6 +1697,42 @@ def doctor_cmd(
         console.print(doctor.post_install_summary(checks), markup=False, highlight=False)
     if doctor.has_critical_failure(checks):
         raise typer.Exit(code=1)
+
+
+@app.command(
+    "verificar",
+    help="go build ./... y go vet ./... sobre una foto de cada repo de REPOS (git stash create o HEAD) en un "
+    "worktree temporal, sin red y sin go test. Exit 1 si algún repo falla; 2 si no se verificó ninguno.",
+)
+def verificar_cmd(
+    repo: str = typer.Argument(None, help="Alias de REPOS a verificar (default: todos)."),
+    project: str = typer.Option(None, "--project", help="Proyecto (default: el activo / DEFAULT_PROJECT)."),
+    repo_opt: str = typer.Option(None, "--repo", help="Igual que el argumento: un solo alias de REPOS."),
+):
+    from minka.core import verify
+    from minka.core.tools.analysis.citations import RepoIndex
+
+    _activate_project(project, quiet=True, required=False)
+    roots = RepoIndex(getattr(config, "REPOS", {}) or {}).roots
+    if not roots:
+        console.print("[red]REPOS no tiene rutas válidas: nada que verificar.[/red]")
+        raise typer.Exit(code=2)
+    only = repo or repo_opt
+    if only and only not in roots:
+        console.print(f"verificar: alias desconocido {only!r}; REPOS: {', '.join(sorted(roots))}", markup=False)
+        raise typer.Exit(code=2)
+    console.print(
+        f"verificar: {'1 repo' if only else f'{len(roots)} repos'} · go build + go vet sobre una foto "
+        f"(stash create o HEAD), tope {verify.TIMEOUT_SECONDS} s por repo; archivos sin seguimiento fuera",
+        markup=False, highlight=False, style="dim",
+    )
+    results = verify.verify(
+        roots, only=only,
+        on_result=lambda r: console.print(verify.format_result(r), markup=False, highlight=False, soft_wrap=True),
+    )
+    code = verify.exit_code(results)
+    if code:
+        raise typer.Exit(code=code)
 
 
 if __name__ == "__main__":

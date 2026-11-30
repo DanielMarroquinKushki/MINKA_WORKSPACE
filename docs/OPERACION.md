@@ -25,6 +25,10 @@ ahí salvo lo que pida una tool de escritura aprobada por el ApprovalGate (parch
 | `output/knowledge_drafts/`, `output/reports/`, `output/diagrams/` | borradores y salidas pedidas | tools de escritura tras aprobación | manual |
 | `.chromadb/` | índice RAG (extra `[rag]`) | `--index-repos` / `--index-knowledge` | manual; se reconstruye con los mismos comandos |
 
+`minka verificar` no escribe bajo `MINKA_HOME`: usa un directorio temporal del sistema (lo borra al terminar, también
+ante Ctrl-C) y deja en `.git/` del repo el objeto del `stash create` y el registro del worktree (retirado con
+`worktree remove --force` + `prune`). El árbol de trabajo del repo no se toca.
+
 Qué **no** se guarda: el historial de la sesión, la investigación oculta y el contexto vivo viven solo
 en memoria. Ningún archivo bajo `output/` contiene secretos sin redactar: todo texto libre pasa por
 `security.redact` antes de tocar disco (`agent_runs.jsonl`, `reasoning` del planner, trazas).
@@ -234,6 +238,11 @@ ejecutado en ninguna máquina: solo se validó la sintaxis con `plutil -lint`.
   lentas y con red); `rollback.sh` también por defecto (`MINKA_EXTRAS=""` lo quita). Si una instalación quedó sin el
   extra: `minka doctor` lo marca ✗ bloqueante y `semantic_search` responde "índice no disponible; usa grep_code y
   read_file" hasta reinstalar con `[rag]`. `flush_stdin` de `publicar.sh` probado solo sobre un pipe.
+- 0.2.15: `verificar` probado contra módulos Go temporales de un archivo (ok, fallo, stash create con cambios sin
+  commitear, módulo fuera del caché sin descarga, Ctrl-C, timeout simulado), no contra repos reales ni con `vendor/`
+  real; ignora archivos sin seguimiento y no ejecuta tests; `sandbox-exec` sin red comprobado una vez a mano en una
+  máquina (si falta, corre sin sandbox y lo dice). "Declarado sin leer" probado solo con agentes falsos: heurístico,
+  sin medición de ruido, sin corpus de bugs sembrados, sin relanzado. Embedder multilingüe y skills pospuestos.
 - Evaluador 0.2.8: el efecto de `[fuera del stack: N]` en count está inferido (un entero más si N ≠ la
   respuesta), no medido; el desglose del modelo sigue ocurriendo y sin línea Total deja el caso no
   evaluable; los valores de consistencia se agrupan por línea y se comparan por cita escrita; el set de

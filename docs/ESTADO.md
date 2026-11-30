@@ -1,6 +1,6 @@
 # Estado de minka — qué es, cómo funciona y qué se ha comprobado
 
-Fecha: 2026-11-30 · versión del paquete 0.2.14 (última etiqueta publicada `v0.2.13`) · suite: ver `uv run pytest -q`.
+Fecha: 2026-11-30 · versión del paquete 0.2.15 (última etiqueta publicada `v0.2.14`) · suite: ver `uv run pytest -q`.
 Todo lo afirmado aquí se verifica en el código (`archivo:línea`), en los tests o en los informes de
 medición (`escaner_final.md`, `escaner_cierre.md`, `escaner_separacion.md`). Lo que no se pudo
 comprobar está marcado **no verificado**. Los ejemplos usan un "proyecto de ejemplo" con repos
@@ -146,7 +146,11 @@ no se comparan entre sí). Paso 12: `R-nn` → "(doc: risk_catalog.md)" o "⚠ i
 catálogo"; duraciones → sin marca (código), "(solo knowledge: archivo:línea)" o "⚠ sin fuente";
 fechas de `team/session_log.md` y `team/decisions_log.md` (solo evidencia, nunca en el prompt) →
 "(doc: session_log)" o "(entrada del <fecha>; verifica en el código)" pasados `CONTEXT_STALE_DAYS`.
-`evals quality` puntúa sobre el texto sin marcas (`claim_check.strip_marks`).
+`evals quality` puntúa sobre el texto sin marcas (`claim_check.strip_marks`). Desde 0.2.15, **cobertura
+declarada** (`core/orchestrator/coverage_check.py`): las rutas que cada paso vio (args de `read_file`/`grep_code` y
+rutas en los resultados de las tools) se guardan solo en memoria y las citas de la respuesta a archivos de REPOS que no
+están entre ellas se cuentan en `claims_unread` ("declarado sin leer: N", línea tenue sin ⚠, nada si N = 0). Es
+heurístico: una ruta vista en un listado cuenta como vista; no hay relanzado ni "leído sin usar".
 
 **Ramas por repo** (`core/tools/git/branches.py`): `rev-parse --abbrev-ref HEAD` y `rev-list
 --left-right --count base...HEAD` (base master → main → origin/*), una foto al inicio de cada
@@ -188,6 +192,7 @@ respuesta dice "no existe", "no hay" o `[NO ENCONTRADO` y un repo no está en su
 | `minka stats` / `minka doctor` (tope diario) | si el gasto del día (sin `eval_quality`) alcanza `DAILY_MAX_USD` (20) avisan; nunca bloquean |
 | Freno de gasto (`SESSION_MAX_USD` 5.0, `BURST_N` 3, `BURST_GAP_SECONDS` 5, `ESTIMATE_CONFIRM_USD` 0.50, `ESTIMATE_MIN_RUNS` 5) | antes de lanzar un agente: tope de sesión (suma planner e interrumpidas), ráfaga (3 corridas con agente seguidas a <5 s del fin de la anterior) y estimado previo (router `llm` o 2+ pasos). REPL con TTY pregunta ("sí" sube un escalón / reinicia la ráfaga / acepta el estimado; "no" descarta); sin TTY o bridge: línea y exit 3. Las capas de $0, `evals quality` y el bridge no pasan por él |
 | `EXTRA_SEARCH_GLOBS` / `EXTRA_SEARCH_SKIP` (config, por proyecto) | `grep_code`/`find_usages` con nombre literal y 0 coincidencias en el stack buscan una vez en `serverless.yml`, `*.yml`, `*.yaml`, `Makefile`, `*.sh` (`*.json` opcional) y anexan `[fuera del stack: N coincidencias]`; `()` apaga. La nota `Búsqueda sobre` lista `archivos:` recorridos y avisa `no se buscó en YAML/config` |
+| `minka verificar [repo] [--repo A] [--project P]` | `go build ./...` + `go vet ./...` sobre una foto de cada repo de REPOS (`git stash create` con los cambios rastreados o HEAD) en un worktree temporal: entorno mínimo (PATH, HOME temporal, GOCACHE/GOMODCACHE existentes, `CGO_ENABLED=0`, `GOTOOLCHAIN=local`), sin red (`-mod=vendor` con `vendor/`; si no `GOPROXY=off` y lista los módulos de go.mod fuera del caché), `sandbox-exec` sin red en macOS, tope 300 s por repo, nunca `go test`; archivos sin seguimiento fuera de la foto (avisa); primeras 20 líneas de error redactadas; limpieza también ante Ctrl-C. Exit 1 con algún fallo, 2 si no verificó ninguno |
 | `minka knowledge check [--project]` | citas del knowledge contra REPOS; exit 1 si hay rotas |
 | `minka knowledge init [--project] [--apply] [--yes]` | borrador determinista de knowledge; `--apply` nunca sobrescribe |
 | `minka knowledge scan [--project]` | secretos en `knowledge/` (ruta:línea y tipo, nunca el valor); `TEST_VALUES` y marcas `<!-- ejemplo -->` cuentan aparte; exit 1 con fallos |
@@ -359,6 +364,13 @@ respuesta dice "no existe", "no hay" o `[NO ENCONTRADO` y un repo no está en su
   forzando la condición sobre un pipe, no en una terminal real; la instalación aislada con `[rag]` no se ejecutó en
   GitHub tras el cambio.
 
+- 0.2.15, `verificar` y cobertura declarada: `verificar` ignora los archivos sin seguimiento (solo avisa cuántos) y no
+  ejecuta tests ni `go generate`; los repos sin `vendor/` dependen de lo que ya haya en GOMODCACHE (si falta un módulo,
+  "fallo" con la lista, nunca descarga); `stash create` y `worktree add` escriben bajo `.git/` del repo real (no en el
+  árbol); probado con módulos Go temporales, no con los repos reales. "Declarado sin leer" es heurístico (una ruta
+  vista en un listado cuenta como vista; registro por paso), sin medición de ruido, sin corpus de bugs sembrados, sin
+  relanzado del agente y sin corrida con modelo tras el cambio.
+
 **(c) No probadas**
 - Más de un usuario o máquina (todas las mediciones son de un dev; el onboarding ajeno fue una
   simulación en HOME temporal). Muestras pequeñas: n entre 1 y 5 en casi todas las filas de la sección 6.
@@ -465,7 +477,9 @@ Tarifa de lista de Anthropic sobre tokens medidos (`core/pricing.py`); no es la 
   (`absence_check.py`), `stats --salud`, chequeos de salud en `doctor`, `stats --purge --que`, plist de
   launchd de ejemplo (`docs/ejemplos/`, no instalado). Pendiente: acumular 20 corridas por categoría y
   verificar a mano las ausencias refutadas antes de corregir nada.
-- Ideas anotadas sin abrir: skills por proyecto, detección de contradicciones entre pasos de un plan.
+- Hechos en 0.2.15: `minka verificar` (build + vet sobre una foto, sin red) y cobertura declarada
+  (`claims_unread`). Pospuestos a propósito: embedder multilingüe para el índice RAG y skills por proyecto; sin abrir:
+  relanzar al agente con "declarado sin leer" > 0, "leído sin usar", corpus de bugs sembrados y `go test` en `verificar`.
 
 ## 12. Cómo usarlo bien
 

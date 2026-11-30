@@ -31,6 +31,7 @@ from minka.core.orchestrator import (
     citation_check,
     claim_check,
     contradiction_check,
+    coverage_check,
     response_profile,
     router,
 )
@@ -194,6 +195,7 @@ class Orchestrator:
             "decisions_used": 0, "decisions_unsupported": 0,
             "inferred": 0, "inconsistent": 0, "risks_unsupported": 0,
             "contradictory": 0,  # contradiction_check.py: entre pasos del mismo plan
+            "unread": 0,  # coverage_check.py: citas a archivos que el paso no vio
         }
 
     def _verify_claims(self, result: str, request: str, agent) -> str:
@@ -248,6 +250,17 @@ class Orchestrator:
         try:
             previous = [s.get("result") or "" for s in self.state.steps]
             self.last_claims["contradictory"] += contradiction_check.count(previous, result, self._citation_index())
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _count_unread(self, result: str, agent) -> None:
+        """Citas del paso a archivos que el agente no vio (coverage_check.py): solo contador, nada se
+        marca ni se relanza. Un agente sin `seen_paths` (falso) no cuenta."""
+        if not result or not getattr(config, "VERIFY_CLAIMS_ENABLED", True):
+            return
+        try:
+            seen = getattr(agent, "seen_paths", None)
+            self.last_claims["unread"] += coverage_check.count_unread(result, seen, self._citation_index())
         except Exception:  # noqa: BLE001
             pass
 
@@ -630,6 +643,7 @@ class Orchestrator:
         result = agent.run(task)
         self._warn_rag_unavailable()
         result = self._verify_claims(result, request, agent)
+        self._count_unread(result, agent)
         self.state.record_step(name, task, result)
         self._record_usage(agent)
         useful = router.is_useful_result(result) and not self._agent_failed(agent)
@@ -1003,6 +1017,7 @@ class Orchestrator:
                 self._warn_rag_unavailable()
                 result = self._verify_claims(result, request, agent)
                 self._count_contradictions(result)
+                self._count_unread(result, agent)
                 self.state.record_step(step["agent"], step["task"], result)
                 self._record_usage(agent)
                 if self._agent_failed(agent):

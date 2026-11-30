@@ -32,7 +32,7 @@ from minka.core.knowledge.loader import KnowledgeLoader
 from minka.core.memory.session_memory import SessionMemory
 from minka.core.memory.vector_memory import VectorMemory
 from minka.core.observability import trace
-from minka.core.orchestrator import response_profile
+from minka.core.orchestrator import coverage_check, response_profile
 from minka.core.tools.registry import ToolRegistry, resolve_repo_paths
 
 console = Console()
@@ -228,6 +228,9 @@ class BaseAgent(ABC):
         )
         self.tools = ToolRegistry.get_tools_for_agent(name)
         self.knowledge = KnowledgeLoader.load_for_agent(name)
+        # Rutas vistas en el run (args de read_file/grep_code y rutas en resultados), solo en memoria:
+        # coverage_check cuenta las citas de la respuesta a archivos que no están aquí.
+        self.seen_paths = coverage_check.SeenPaths()
         self.iteration_count = 0
         self.max_iterations = 20  # backstop anti loop infinito
         # Tokens reales del último run(). Se inicializa aquí para que exista
@@ -350,6 +353,7 @@ class BaseAgent(ABC):
             self.iteration_count = 0
             self.last_usage = self._empty_usage()
             self._tool_calls_seen = Counter()
+            self.seen_paths = coverage_check.SeenPaths()
             self._cached_block = None
 
             # Se construye UNA vez, fuera del loop: el prefijo cacheado debe ser
@@ -602,6 +606,9 @@ class BaseAgent(ABC):
         seen = getattr(self, "_tool_calls_seen", None)
         if seen is None:
             seen = self._tool_calls_seen = Counter()
+        seen_paths = getattr(self, "seen_paths", None)
+        if seen_paths is None:
+            seen_paths = self.seen_paths = coverage_check.SeenPaths()
         limit = int(getattr(self.config, "TOOL_REPEAT_LIMIT", 3) or 0)
         prog = getattr(self, "_progress", None)
         for block in response.content:
@@ -666,6 +673,8 @@ class BaseAgent(ABC):
                 kwargs, path_error = resolve_repo_paths(
                     block.name, kwargs, getattr(self.config, "REPOS", {})
                 )
+                if not path_error:
+                    seen_paths.add_args(block.name, kwargs)
                 output = path_error or tool_fn(**kwargs)
                 # Redacción antes de que el resultado viaje al modelo (core/security.py).
                 content, _ = security.redact(str(output))
@@ -688,6 +697,7 @@ class BaseAgent(ABC):
                         "is_error": True,
                     }
                 )
+            seen_paths.add_result(content)
             if tracing:
                 self._trace_tool(entry, content, tool_started, blocked=False)
             self._note_security()

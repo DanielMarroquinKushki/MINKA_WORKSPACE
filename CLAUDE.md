@@ -56,6 +56,8 @@ Backend y perfil AWS se configuran en `<DATA_DIR>/config_local.py` o en
   `ESTIMATE_MIN_RUNS`=5; si no, `sin estimado`, nunca un rango inventado). Pide confirmación
   (`BudgetGate` kind `estimado`) si supera `ESTIMATE_CONFIRM_USD` (0.50) o rompería el tope; tras un
   "sí" se relanza sin segunda llamada al planner. `info_direct`, `inherit` y las capas de $0 no lo muestran.
+- `minka verificar [repo] [--repo A] [--project P]`: `go build ./...` y `go vet ./...` sobre una foto de cada repo
+  de REPOS en un worktree temporal (ver 0.2.15); sin red y sin `go test`.
 - `minka knowledge check --project P`: verifica las citas `archivo:línea` de
   `knowledge/extracted/` y del catálogo de riesgos contra REPOS (exit 1 si hay rotas).
 - `minka evals routing --runs N`: mide el planner (cuesta tokens) con los casos `eval=info` del
@@ -129,6 +131,13 @@ quedamos?" al abrir la sesión responde con el contexto vivo sin modelo.
   `RAG_ENABLED=True` el doctor es ✗ bloqueante ("reinstala con [rag]") y `--post-instalacion` dice "no lista";
   `semantic_search` devuelve "índice no disponible; usa grep_code y read_file" y el orquestador avisa en una línea
   tenue; `publicar.sh` avisa (exit 0) si no hay nada y vacía el búfer de la terminal antes de preguntar y al salir.
+- **0.2.15**: `minka verificar [repo]` (`core/verify.py`): `go build` + `go vet` sobre una foto de cada repo de REPOS
+  (`git stash create` o HEAD) en un worktree temporal, entorno mínimo sin AWS_* ni tokens, sin red (`GOPROXY=off` o
+  `-mod=vendor`; `sandbox-exec` en macOS), tope 300 s por repo, nunca `go test`; archivos sin seguimiento fuera de la
+  foto (avisa); exit 1 con algún fallo, 2 si no verificó ninguno. Cobertura declarada
+  (`core/orchestrator/coverage_check.py`): rutas vistas por paso solo en memoria (`BaseAgent.seen_paths`: args de
+  `read_file`/`grep_code` y rutas en resultados) y contador `claims_unread` con la línea tenue "declarado sin leer: N"
+  (sin ⚠, solo si N > 0); heurístico, sin relanzado. Límites en `CHANGELOG.md` → 0.2.15.
 - **Búsqueda fuera del stack (0.2.7, `search_tools.py`)**: `grep_code`/`find_usages` con un nombre literal, glob
   del stack y 0 coincidencias recorren una vez `EXTRA_SEARCH_GLOBS` (`serverless.yml`, `*.yml`, `*.yaml`,
   `Makefile`, `*.sh`; `*.json` opcional por proyecto) saltando `EXTRA_SEARCH_SKIP` + `EXCLUDE_PATTERNS`
