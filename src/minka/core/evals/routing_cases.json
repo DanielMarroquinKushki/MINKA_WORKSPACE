@@ -261,14 +261,15 @@
       ],
       "expect": {
         "agents": [
-          "report_agent"
+          "architecture_agent"
         ],
         "router": "llm",
         "llm_called": true,
         "line_contains": [
-          "→ report (reporte)"
+          "reporte vía architecture (REPORT_VIA_AGENT=False)"
         ]
-      }
+      },
+      "_nota": "0.2.13: con REPORT_VIA_AGENT=False el reporte lo redacta architecture con perfil decisión; con True vuelve a report_agent"
     },
     {
       "id": "negativo_report_sin_pedido",
@@ -731,12 +732,15 @@
       ],
       "expect": {
         "agents": [
-          "architecture_agent",
-          "report_agent"
+          "architecture_agent"
         ],
         "router": "llm",
-        "llm_called": true
-      }
+        "llm_called": true,
+        "line_contains": [
+          "reporte vía architecture (REPORT_VIA_AGENT=False)"
+        ]
+      },
+      "_nota": "0.2.13: [architecture, report] colapsa en un solo architecture con perfil decisión (REPORT_VIA_AGENT=False)"
     },
     {
       "id": "encadenado_describe_y_ademas_revisa",

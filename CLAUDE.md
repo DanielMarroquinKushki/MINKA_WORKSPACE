@@ -121,6 +121,10 @@ quedamos?" al abrir la sesión responde con el contexto vivo sin modelo.
   staged, una confirmación, push sin `--force`, espera al CI, release sin `--forzar`, tabla resumen; cómo seguir a
   mano si algo falla), `minka evals quality --aprobar ID | --retirar ID` (copia previa `cases.json.pre_<fecha>` 0600,
   solo ese caso), `minka doctor --reparar-permisos` y `--post-instalacion`. Límites en `CHANGELOG.md` → 0.2.12.
+- **0.2.13**: un pedido de reporte/informe/resumen ejecutivo lo atiende `architecture_agent` con perfil decisión
+  (`router.apply_hard_rules` sustituye `report_agent` y colapsa `[architecture, report]` en uno; línea "reporte vía
+  architecture (REPORT_VIA_AGENT=False)"). `REPORT_VIA_AGENT=True` restaura `report_agent`; `--agent report` y
+  "documenta/documento/minuta" no cambian. Base: 3 casos × 1 corrida, reversible; límites en `CHANGELOG.md` → 0.2.13.
 - **Búsqueda fuera del stack (0.2.7, `search_tools.py`)**: `grep_code`/`find_usages` con un nombre literal, glob
   del stack y 0 coincidencias recorren una vez `EXTRA_SEARCH_GLOBS` (`serverless.yml`, `*.yml`, `*.yaml`,
   `Makefile`, `*.sh`; `*.json` opcional por proyecto) saltando `EXTRA_SEARCH_SKIP` + `EXCLUDE_PATTERNS`

@@ -983,7 +983,8 @@ class Orchestrator:
                 # Perfil por tipo de pedido: info_direct → breve; planner con plan de solo
                 # architecture → exploratorio; lo demás completo. "en detalle"/"completo"
                 # en el pedido, --completo y --debug fuerzan el completo.
-                self.last_profile = response_profile.profile_for(
+                # Un paso con `profile` fijado por las reglas duras (reporte vía architecture) manda.
+                self.last_profile = step.get("profile") or response_profile.profile_for(
                     self.last_router,
                     step["agent"],
                     force_full=self.force_full or response_profile.wants_full(request),

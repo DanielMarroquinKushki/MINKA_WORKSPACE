@@ -226,6 +226,10 @@ ejecutado en ninguna máquina: solo se validó la sintaxis con `plutil -lint`.
   construida en runtime, CI en failure/en curso con tope de 1 s, `--dry-run`, sin TTY, versión que no coincide); la
   release completa (tag, reinstalación desde el tag, `doctor`) no se ejecutó contra el remoto real; `--aprobar`,
   `--retirar`, `--reparar-permisos` y `--post-instalacion` probados con archivos temporales, sin corrida con modelo.
+- 0.2.13: reporte vía architecture decidido con 3 casos × 1 corrida (empate en 2, 2 afirmaciones sin respaldo contra 0
+  en el tercero); costo del brazo report_agent solo por la medición previa (n=8, $0.56 frente a $0.36); relleno del
+  encabezado no confirmado; reversible con `REPORT_VIA_AGENT=True` (también por proyecto); sin corrida con modelo
+  tras el cambio.
 - Evaluador 0.2.8: el efecto de `[fuera del stack: N]` en count está inferido (un entero más si N ≠ la
   respuesta), no medido; el desglose del modelo sigue ocurriendo y sin línea Total deja el caso no
   evaluable; los valores de consistencia se agrupan por línea y se comparan por cita escrita; el set de

@@ -76,6 +76,11 @@ _FAILURE = (
 _CHAIN_WORDS = r"\b(y luego|luego|despues|ademas|y tambien|y despues|y entonces|y a continuacion)\b"
 _DIFF = r"\b(diff|pull request|pr|mr|rama|branch|commit|merge|cambios propuestos)\b"
 _REPORT = r"\b(reporte|informe|documenta|documentar|documento|minuta|resumen ejecutivo)\b"
+# Subconjunto que, con REPORT_VIA_AGENT=False, atiende architecture con perfil decisión (medido en evals:
+# empate o mejor y más barato). "documenta", "documento" y "minuta" no tienen datos: siguen en report_agent.
+_REPORT_VIA_ARCH = r"\b(reporte|informe|resumen ejecutivo)\b"
+REPORT_VIA_ARCH_PROFILE = "decision"  # response_profile.PROFILE_DECISION, sin importar el módulo aquí
+REPORT_VIA_ARCH_NOTICE = "reporte vía architecture (REPORT_VIA_AGENT=False)"
 _WRITE_VERBS = sorted(
     {kw for agent, kws in _ROUTING if agent == "development_agent" for kw in kws}
     | {
@@ -210,6 +215,11 @@ def has_diff_reference(request: str) -> bool:
 
 def asks_report(request: str) -> bool:
     return re.search(_REPORT, _normalize(request)) is not None
+
+
+def report_via_architecture(request: str) -> bool:
+    """True si el pedido es de reporte/informe/resumen ejecutivo y REPORT_VIA_AGENT está apagado."""
+    return not getattr(config, "REPORT_VIA_AGENT", False) and re.search(_REPORT_VIA_ARCH, _normalize(request)) is not None
 
 
 def _keyword_hit(request: str) -> str | None:
@@ -558,7 +568,9 @@ def apply_hard_rules(
 ) -> tuple[list[dict], list[str]]:
     """Cada agente exige su evidencia en el pedido; si falta, el paso pasa a architecture.
     Excepción: un report_agent sin pedido de reporte ni resultado previo se ELIMINA del plan
-    (no se convierte en análisis); si el plan queda vacío, cae a architecture."""
+    (no se convierte en análisis); si el plan queda vacío, cae a architecture.
+    Con REPORT_VIA_AGENT=False, un report_agent que sí pidieron (reporte/informe/resumen ejecutivo) pasa a
+    architecture con `profile: decision`; si colapsa con el architecture anterior, el perfil se transfiere."""
     rules = {
         "development_agent": (
             lambda: has_write_verb(request) and has_code_reference(request, repos),
@@ -579,18 +591,29 @@ def apply_hard_rules(
     }
     out: list[dict] = []
     notices: list[str] = []
+    via_arch = report_via_architecture(request)
     for step in steps:
         agent = step["agent"]
         rule = rules.get(agent)
+        profile = step.get("profile")
         if agent == "report_agent" and rule and not rule[0]():
             notices.append(f"regla: {rule[1]} → paso eliminado")
             continue
         if rule and not rule[0]():
             notices.append(f"regla: {rule[1]} → architecture")
             agent = "architecture_agent"
+        elif agent == "report_agent" and via_arch:
+            agent, profile = "architecture_agent", REPORT_VIA_ARCH_PROFILE
+            if REPORT_VIA_ARCH_NOTICE not in notices:
+                notices.append(REPORT_VIA_ARCH_NOTICE)
         if out and agent == "architecture_agent" and out[-1]["agent"] == agent:
+            if profile:  # el reporte colapsa con el análisis previo: se queda con el perfil decisión
+                out[-1]["profile"] = profile
             continue  # dos análisis seguidos sobre el mismo pedido no suman
-        out.append({**step, "agent": agent})
+        new = {**step, "agent": agent}
+        if profile:
+            new["profile"] = profile
+        out.append(new)
     if steps and not out:
         notices.append("regla: plan sin pasos válidos → architecture")
         out.append({**steps[0], "agent": "architecture_agent"})
@@ -640,7 +663,7 @@ def plan_decision(
         confidence = "baja" if result.planner_error else "media"
     has_prev_result = any(t.get("useful", True) and t.get("agents") for t in session_turns)
     steps, notices = apply_hard_rules(steps, request, has_prev_result, repos)
-    if notices:
+    if any(n != REPORT_VIA_ARCH_NOTICE for n in notices):  # la sustitución del reporte no es una duda
         confidence = "baja"
     if result.planner_error:
         notices.insert(0, f"planner LLM: {result.planner_error['kind']}, keywords")

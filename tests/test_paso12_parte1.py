@@ -107,6 +107,7 @@ def orch(tmp_path, monkeypatch):
         ("USE_BEDROCK", False), ("EVALUATOR_ENABLED", False), ("META_AGENT_ENABLED", False),
         ("OUTPUT_DIR", tmp_path / "out"), ("CITATION_CHECK_ENABLED", False), ("REPOS", {}),
         ("SESSION_MAX_USD", 100.0), ("BURST_GAP_SECONDS", 0),
+        ("REPORT_VIA_AGENT", True),  # estos tests miden planes de 2 pasos [architecture, report] (0.2.13 los colapsa por defecto)
     ):
         monkeypatch.setattr(config, key, value, raising=False)
     o = Orchestrator()

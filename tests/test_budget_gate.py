@@ -39,6 +39,7 @@ def orch(tmp_path, monkeypatch):
         ("OUTPUT_DIR", tmp_path / "out"), ("CITATION_CHECK_ENABLED", False), ("REPOS", {}),
         ("SESSION_MAX_USD", 100.0), ("BURST_N", 3), ("BURST_GAP_SECONDS", 5), ("ESTIMATE_CONFIRM_USD", 0.50),
         ("ESTIMATE_MIN_RUNS", 5),
+        ("REPORT_VIA_AGENT", True),  # estos tests miden planes de 2 pasos [architecture, report] (0.2.13 los colapsa por defecto)
     ):
         monkeypatch.setattr(config, key, value, raising=False)
     monkeypatch.delenv(SOURCE_ENV, raising=False)

@@ -167,6 +167,10 @@ CITATION_CHECK_ENABLED = os.getenv("CITATION_CHECK_ENABLED", "true").strip().low
 # Pregunta de información simple (sin verbo de escritura, fallo ni encadenado) →
 # architecture directo, sin planner: $0 de routing y 100% determinista.
 PLANNER_SKIP_INFO = os.getenv("PLANNER_SKIP_INFO", "true").strip().lower() in ("1", "true", "yes")
+# Un pedido de reporte, informe o resumen ejecutivo lo atiende architecture con perfil decisión
+# (router.apply_hard_rules sustituye report_agent y colapsa el plan). True restaura report_agent;
+# también por proyecto. "documenta", "documento" y "minuta" siguen en report_agent (sin datos de evals).
+REPORT_VIA_AGENT = os.getenv("REPORT_VIA_AGENT", "false").strip().lower() in ("1", "true", "yes")
 # Veces que una misma tool con los mismos argumentos puede ejecutarse por corrida.
 TOOL_REPEAT_LIMIT = int(os.getenv("TOOL_REPEAT_LIMIT", "3"))
 # Freno de gasto (core/orchestrator/budget.py): tope por sesión del REPL (un "sí" lo sube otro

@@ -1,5 +1,31 @@
 # Cambios
 
+## 0.2.13 — reporte vía architecture con perfil decisión (REPORT_VIA_AGENT)
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas ni `AGENT_TOOLS`.
+
+- **Reporte por defecto con architecture** (`router.apply_hard_rules`, `report_via_architecture`): un pedido de
+  reporte, informe o resumen ejecutivo ya no va a `report_agent`; el paso pasa a `architecture_agent` con
+  `profile: decision` y, si el plan era `[architecture, report]`, colapsa en UN solo architecture que hereda ese
+  perfil (una llamada menos). La línea de decisión dice "reporte vía architecture (REPORT_VIA_AGENT=False)" y no
+  baja la confianza. `REPORT_VIA_AGENT=True` (config, env o por proyecto) restaura el comportamiento anterior.
+  `--agent report` no cambia. "documenta", "documento" y "minuta" siguen en `report_agent`: sin datos de evals. La
+  guarda "report exige pedir un reporte o un resultado previo" sigue igual. El orquestador respeta `step["profile"]`
+  antes de `profile_for`. Casos de routing ajustados sin cambiar su intención: `reporte` y
+  `encadenado_donde_despues_reporte`. Tests: `tests/test_report_via_architecture.py`.
+- Set de oro del proyecto de referencia: `draft-existence-3` ahora con `forced_agent=architecture` (copia previa
+  `cases.json.pre_v0213`, 0600; nada más tocado, nada marcado revisado).
+
+### Límites
+- Base de la decisión: dos evaluaciones con 3 casos de reporte y UNA corrida cada uno (empate en 2, y 2
+  afirmaciones sin respaldo del brazo report_agent contra 0 en el tercero). Muestra pequeña; reversible con
+  `REPORT_VIA_AGENT=True`.
+- Costo del brazo report_agent solo por la medición previa (n=8): $0.56 frente a $0.36 por corrida, tarifa de lista.
+- Relleno del encabezado de report_agent no confirmado (2 corridas en los 14 días de retención).
+- Para un plan de un solo paso, el perfil decisión dice "nada que no esté en el paso previo" sin que haya paso
+  previo: es el mismo perfil que ganó en la comparación forzada, no se ajustó el texto (moverlo cambiaría el bloque
+  user, no el prompt_hash, pero no hay medición).
+
 ## 0.2.12 — publicar.sh, evals --aprobar/--retirar, doctor --reparar-permisos y --post-instalacion
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): nada toca schemas, `AGENT_TOOLS` ni prompts.

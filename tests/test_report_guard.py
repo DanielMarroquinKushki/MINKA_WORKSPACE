@@ -30,7 +30,8 @@ def test_report_sin_pedido_ni_resultado_previo_se_elimina_del_plan():
     assert notices == ["regla: report exige pedir un reporte o un resultado previo → paso eliminado"]
 
 
-def test_report_se_conserva_si_lo_piden_o_hay_resultado_previo():
+def test_report_se_conserva_si_lo_piden_o_hay_resultado_previo(monkeypatch):
+    monkeypatch.setattr(config, "REPORT_VIA_AGENT", True, raising=False)  # 0.2.13: con False iría a architecture
     out, notices = router.apply_hard_rules(PLAN_2, "genera un reporte del flujo", has_prev_result=False)
     assert [s["agent"] for s in out] == [ARCH, REPORT] and notices == []
     out, notices = router.apply_hard_rules(PLAN_2, "analiza el flujo", has_prev_result=True)
@@ -210,6 +211,7 @@ def orch(tmp_path, monkeypatch):
         ("USE_BEDROCK", False), ("EVALUATOR_ENABLED", False), ("META_AGENT_ENABLED", False),
         ("OUTPUT_DIR", tmp_path / "out"), ("REPOS", {"pos": str(tmp_path / "pos")}),
         ("VERIFY_CLAIMS_ENABLED", True), ("CONTEXT_NEXT_MAX_CHARS", 12000),
+        ("REPORT_VIA_AGENT", True),  # estos tests ejercitan el camino con report_agent (0.2.13 lo apaga por defecto)
     ):
         monkeypatch.setattr(config, key, value, raising=False)
     monkeypatch.setattr(planner, "_llm_plan", lambda *a, **k: planner.LLMPlan(list(PLAN_2), None, None, 0, None))
