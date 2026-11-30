@@ -61,12 +61,33 @@ def harden_chroma_dir(path: Path | None = None) -> int:
     return changed
 
 
+class ChromaUnavailable(RuntimeError):
+    """chromadb no está instalado (instalación sin el extra [rag])."""
+
+
+RAG_UNAVAILABLE_RESULT = "índice no disponible; usa grep_code y read_file"
+RAG_UNAVAILABLE_NOTE = "RAG no disponible: reinstala con [rag]"
+_rag_unavailable_seen = False
+
+
+def note_rag_unavailable() -> None:
+    """La tool lo anota; el orquestador lo consume tras cada paso para avisar UNA vez en pantalla."""
+    global _rag_unavailable_seen
+    _rag_unavailable_seen = True
+
+
+def consume_rag_unavailable() -> bool:
+    global _rag_unavailable_seen
+    seen, _rag_unavailable_seen = _rag_unavailable_seen, False
+    return seen
+
+
 def _import_chromadb():
     try:
         import chromadb  # import perezoso: solo si RAG está activo
     except ImportError as exc:
         source = install_source(getattr(config, "INSTALL_SOURCE", ""))
-        raise RuntimeError(
+        raise ChromaUnavailable(
             "RAG_ENABLED=True pero chromadb no está instalado. Instala el extra rag: "
             f"uv tool install --reinstall '{DIST_NAME}[rag] @ {source}'"
         ) from exc

@@ -125,6 +125,10 @@ quedamos?" al abrir la sesión responde con el contexto vivo sin modelo.
   (`router.apply_hard_rules` sustituye `report_agent` y colapsa `[architecture, report]` en uno; línea "reporte vía
   architecture (REPORT_VIA_AGENT=False)"). `REPORT_VIA_AGENT=True` restaura `report_agent`; `--agent report` y
   "documenta/documento/minuta" no cambian. Base: 3 casos × 1 corrida, reversible; límites en `CHANGELOG.md` → 0.2.13.
+- **0.2.14**: todo `uv tool install` (publicar, release, rollback, CI, README) lleva `[rag]`; sin chromadb con
+  `RAG_ENABLED=True` el doctor es ✗ bloqueante ("reinstala con [rag]") y `--post-instalacion` dice "no lista";
+  `semantic_search` devuelve "índice no disponible; usa grep_code y read_file" y el orquestador avisa en una línea
+  tenue; `publicar.sh` avisa (exit 0) si no hay nada y vacía el búfer de la terminal antes de preguntar y al salir.
 - **Búsqueda fuera del stack (0.2.7, `search_tools.py`)**: `grep_code`/`find_usages` con un nombre literal, glob
   del stack y 0 coincidencias recorren una vez `EXTRA_SEARCH_GLOBS` (`serverless.yml`, `*.yml`, `*.yaml`,
   `Makefile`, `*.sh`; `*.json` opcional por proyecto) saltando `EXTRA_SEARCH_SKIP` + `EXCLUDE_PATTERNS`

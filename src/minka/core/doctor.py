@@ -175,8 +175,9 @@ def run_checks(cfg, *, sso_cache_dir: Path | None = None, now: datetime | None =
         Check(
             "chromadb",
             chroma or not rag,
-            "instalado" if chroma else ("ausente (RAG_ENABLED=True)" if rag else "ausente (RAG apagado)"),
-            "Instala el extra: `uv tool install 'minka-workspace[rag] @ git+<url>'`.",
+            "instalado" if chroma else ("ausente con RAG_ENABLED=True: BLOQUEANTE" if rag else "ausente (RAG apagado)"),
+            "reinstala con [rag]: `uv tool install --reinstall 'minka-workspace[rag] @ git+<url>@vX.Y.Z'` "
+            "(semantic_search no funciona sin chromadb).",
             critical=rag,
         )
     )
@@ -397,7 +398,7 @@ def post_install_summary(checks: list[Check]) -> str:
         ("versión", ver), ("commit", commit), ("requested_revision", rev), ("origen", origin),
         ("chequeos", f"{len(checks) - len(bad)} ok · {len(bad)} con problemas"),
         ("bloqueantes", str(sum(1 for c in bad if c.critical))),
-        ("resultado", "lista para usar" if not has_critical_failure(checks) else "revisa los ✗ bloqueantes"),
+        ("resultado", "lista para usar" if not has_critical_failure(checks) else "no lista: revisa los ✗ bloqueantes"),
     ]
     width = max(len(k) for k, _ in rows)
     return "\n".join(f"{k.ljust(width)}  {v}" for k, v in rows)

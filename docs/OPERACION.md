@@ -230,6 +230,10 @@ ejecutado en ninguna máquina: solo se validó la sintaxis con `plutil -lint`.
   en el tercero); costo del brazo report_agent solo por la medición previa (n=8, $0.56 frente a $0.36); relleno del
   encabezado no confirmado; reversible con `REPORT_VIA_AGENT=True` (también por proyecto); sin corrida con modelo
   tras el cambio.
+- 0.2.14: la reinstalación desde el tag y la de comprobación de `release.sh` llevan `[rag]` (descargan chromadb: más
+  lentas y con red); `rollback.sh` también por defecto (`MINKA_EXTRAS=""` lo quita). Si una instalación quedó sin el
+  extra: `minka doctor` lo marca ✗ bloqueante y `semantic_search` responde "índice no disponible; usa grep_code y
+  read_file" hasta reinstalar con `[rag]`. `flush_stdin` de `publicar.sh` probado solo sobre un pipe.
 - Evaluador 0.2.8: el efecto de `[fuera del stack: N]` en count está inferido (un entero más si N ≠ la
   respuesta), no medido; el desglose del modelo sigue ocurriendo y sin línea Total deja el caso no
   evaluable; los valores de consistencia se agrupan por línea y se comparan por cita escrita; el set de

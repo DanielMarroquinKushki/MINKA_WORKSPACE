@@ -102,12 +102,12 @@ fi
 git tag -a "$TAG" -m "$TAG" "$HEAD_SHA"
 ok "tag ${TAG} creado sobre ${HEAD_SHA:0:12} (solo local)"
 
-# 9. instalación desde el tag en un UV_TOOL_DIR temporal y comparación con --version
+# 9. instalación desde el tag en un UV_TOOL_DIR temporal (con el extra [rag], como la real) y comparación con --version
 TOOL_DIR="$(mktemp -d)"; BIN_DIR="$(mktemp -d)"; HOME_DIR="$(mktemp -d)"
 cleanup() { rm -rf "$TOOL_DIR" "$BIN_DIR" "$HOME_DIR"; }
 trap cleanup EXIT
 UV_TOOL_DIR="$TOOL_DIR" UV_TOOL_BIN_DIR="$BIN_DIR" \
-  uv tool install --no-progress --force "${DIST_NAME} @ git+file://${ROOT}@${TAG}" >/dev/null 2>&1 \
+  uv tool install --no-progress --force "${DIST_NAME}[rag] @ git+file://${ROOT}@${TAG}" >/dev/null 2>&1 \
   || die "no se pudo instalar desde el tag ${TAG}"
 VERSION_LINE="$(MINKA_HOME="$HOME_DIR" "$BIN_DIR/$APP" --version)"
 echo "  $VERSION_LINE"

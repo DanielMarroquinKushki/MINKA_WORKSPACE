@@ -15,7 +15,7 @@
 #   5. Commit, push (nunca --force) y espera al CI con scripts/ci_status.sh hasta CI_TIMEOUT_SECONDS
 #      (900) consultando cada CI_POLL_SECONDS (20); failure detiene.
 #   6. --release vX.Y.Z: pyproject, README y uv.lock deben declarar la versión; corre release.sh (sin
-#      --forzar), sube el tag, reinstala con `uv tool install` desde el tag y corre `minka --version` y
+#      --forzar), sube el tag, reinstala con `uv tool install` (extra [rag]) desde el tag y corre `minka --version` y
 #      `minka doctor`. Tabla resumen al final.
 #
 # Si algo falla imprime cómo continuar a mano. Variables solo para tests: PUBLICAR_PYTHON (intérprete con
@@ -42,6 +42,15 @@ die_hint() {  # mensaje, cómo continuar a mano
   exit 1
 }
 unstage() { git reset -q -- . 2>/dev/null || true; }
+# Lo tecleado mientras corre el escaneo o la espera del CI queda en el búfer de la terminal y, si nadie lo
+# lee, llega al shell al salir (p.ej. un ":wq" suelto). `read` consume UNA línea: antes de preguntar y antes
+# de terminar se vacía lo pendiente. Sin `read -t 0` (no funciona en el bash 3.2 de macOS): se lee con
+# tope de 1 s hasta que no quede nada, así que cuesta como mucho 1 s cuando el búfer está vacío.
+flush_stdin() {
+  [[ -t 0 ]] || return 0
+  local _junk
+  while IFS= read -r -t 1 -n 4096 _junk; do :; done
+}
 
 MSG=""; TAG=""; DRY_RUN=0
 while [[ $# -gt 0 ]]; do
@@ -80,10 +89,10 @@ if [[ ${#OTHER[@]} -gt 0 ]]; then
   printf '  %s\n' "${OTHER[@]}" >&2
   die "no se publica nada: muévelos, bórralos o añádelos a .gitignore y vuelve a correr"
 fi
-[[ ${#ADD[@]} -gt 0 ]] || die "nada que publicar (árbol limpio)"
+if [[ ${#ADD[@]} -eq 0 ]]; then warn "nada que publicar (árbol limpio)"; exit 0; fi
 git add -A -- "${ADD[@]}"
 STAGED_LIST="$(git diff --cached --name-only)"
-[[ -n "$STAGED_LIST" ]] || die "nada que publicar tras agregar"
+if [[ -z "$STAGED_LIST" ]]; then warn "nada que publicar tras agregar"; exit 0; fi
 ok "${#ADD[@]} ruta(s) agregadas, todas dentro de la lista permitida"
 
 # 3. escaneo de lo staged
@@ -144,6 +153,7 @@ if [[ "${PUBLICAR_SIN_TTY_OK:-}" == "1" ]]; then
 elif [[ ! -t 0 ]]; then
   unstage; echo "sin TTY: no se publica (corre publicar.sh en una terminal). El índice queda como estaba."; exit 0
 else
+  flush_stdin
   read -r -p "¿Publicar \"$MSG\" en main${TAG:+ y liberar $TAG}? [s/N] " answer
   [[ "$answer" =~ ^[sS]$ ]] || { unstage; echo "cancelado; el índice queda como estaba."; exit 0; }
 fi
@@ -188,10 +198,10 @@ if [[ -n "$TAG" ]]; then
   git push "$REMOTE" "$TAG" >/dev/null 2>&1 || die_hint "no se pudo subir el tag $TAG" "  git push $REMOTE $TAG"
   TAG_LINE="$TAG subido a $REMOTE"
   URL="$(git remote get-url "$REMOTE")"
-  if uv tool install --no-progress --force "${DIST_NAME} @ git+${URL}@${TAG}" >/dev/null 2>&1; then
-    INSTALL_LINE="uv tool install desde ${TAG}"
+  if uv tool install --no-progress --force "${DIST_NAME}[rag] @ git+${URL}@${TAG}" >/dev/null 2>&1; then
+    INSTALL_LINE="uv tool install [rag] desde ${TAG}"
   else
-    die_hint "uv tool install desde el tag falló (tag ya publicado)" "  uv tool install --force '${DIST_NAME} @ git+${URL}@${TAG}'"
+    die_hint "uv tool install desde el tag falló (tag ya publicado)" "  uv tool install --force '${DIST_NAME}[rag] @ git+${URL}@${TAG}'"
   fi
   MINKA_BIN="${UV_TOOL_BIN_DIR:+$UV_TOOL_BIN_DIR/}minka"
   command -v "$MINKA_BIN" >/dev/null 2>&1 || MINKA_BIN="$(command -v minka || true)"
@@ -201,6 +211,7 @@ if [[ -n "$TAG" ]]; then
   DOCTOR_LINE=$([[ $DOCTOR_CODE -eq 0 ]] && echo "sin bloqueantes" || echo "exit $DOCTOR_CODE: revisa \`minka doctor\`")
 fi
 
+flush_stdin
 echo ""
 printf '%-14s %s\n' "rama" "$BRANCH" "commit" "$SHORT" "CI" "$CI_MSG" "tag" "$TAG_LINE" \
   "instalación" "$INSTALL_LINE" "--version" "$VERSION_LINE" "doctor" "$DOCTOR_LINE"

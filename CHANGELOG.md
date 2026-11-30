@@ -1,5 +1,32 @@
 # Cambios
 
+## 0.2.14 — extra [rag] en toda instalación, doctor bloqueante sin chromadb, semantic_search con salida útil
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas ni `AGENT_TOOLS`.
+
+Causa: tras `publicar.sh --release`, minka quedó instalada sin el extra `[rag]` y `semantic_search` falló.
+
+- **`[rag]` en todo `uv tool install`**: `publicar.sh` (reinstalación desde el tag y la pista manual), `release.sh`
+  (la instalación aislada de comprobación), `rollback.sh` (`MINKA_EXTRAS` por defecto `[rag]`; `""` lo quita a
+  propósito), el job `build-install` del CI y la línea de instalación del README. Test que recorre esos archivos y
+  exige el extra en cada `uv tool install` (`tests/test_rag_extra.py`).
+- **doctor**: con `RAG_ENABLED=True` y chromadb ausente, ✗ "ausente con RAG_ENABLED=True: BLOQUEANTE" y la pista
+  "reinstala con [rag]: …"; `--post-instalacion` dice "no lista: revisa los ✗ bloqueantes".
+- **semantic_search sin chromadb** (`chroma_client.ChromaUnavailable`): el RESULTADO de la tool es "índice no
+  disponible; usa grep_code y read_file" (texto del resultado, no del schema) y el orquestador imprime una línea tenue
+  "RAG no disponible: reinstala con [rag]" una vez por paso, salvo en silencio.
+- **publicar.sh**: "nada que publicar" sale como ⚠ con exit 0. Búfer de la terminal: `read` consume UNA línea, así que
+  lo tecleado durante el escaneo o la espera del CI (p. ej. un `:wq`) llegaba al shell al salir; `flush_stdin` vacía lo
+  pendiente antes de preguntar y antes de terminar, sin bloquear (`read -t 0`). Test que compara la lista de
+  permitidos de `tests/` del script con la del CI.
+
+### Límites
+- `flush_stdin` solo actúa con TTY; probado forzando la condición sobre un pipe, no con una terminal real.
+- La instalación aislada del CI y de `release.sh` con `[rag]` descarga chromadb: más lenta y con red; no ejecutada
+  en GitHub tras el cambio.
+- El aviso "RAG no disponible" sale una vez por paso del plan (no una por sesión) y solo si el agente llamó a
+  `semantic_search` en ese paso.
+
 ## 0.2.13 — reporte vía architecture con perfil decisión (REPORT_VIA_AGENT)
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas ni `AGENT_TOOLS`.

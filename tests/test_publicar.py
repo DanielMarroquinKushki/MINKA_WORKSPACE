@@ -151,5 +151,5 @@ def test_rama_repo_e_indice(world):
     _git(world.repo, "reset", "-q")
     (world.repo / "src" / "a.py").write_text("x = 1\n")
     code, _, err = world.run("cambio")
-    assert code == 1 and "nada que publicar" in err
+    assert code == 0 and "⚠ nada que publicar" in err and "✗" not in err
     assert world.run().__getitem__(0) == 1

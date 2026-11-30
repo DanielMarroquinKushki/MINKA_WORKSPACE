@@ -1,6 +1,6 @@
 # Estado de minka — qué es, cómo funciona y qué se ha comprobado
 
-Fecha: 2026-11-27 · versión del paquete 0.2.13 (última etiqueta publicada `v0.2.12`) · suite: ver `uv run pytest -q`.
+Fecha: 2026-11-30 · versión del paquete 0.2.14 (última etiqueta publicada `v0.2.13`) · suite: ver `uv run pytest -q`.
 Todo lo afirmado aquí se verifica en el código (`archivo:línea`), en los tests o en los informes de
 medición (`escaner_final.md`, `escaner_cierre.md`, `escaner_separacion.md`). Lo que no se pudo
 comprobar está marcado **no verificado**. Los ejemplos usan un "proyecto de ejemplo" con repos
@@ -353,6 +353,11 @@ respuesta dice "no existe", "no hay" o `[NO ENCONTRADO` y un repo no está en su
   decidió con 3 casos de reporte y una corrida cada uno (empate en 2; 2 afirmaciones sin respaldo contra 0 en el
   tercero) y el costo del brazo report_agent solo por la medición previa (n=8, $0.56 frente a $0.36). Relleno del
   encabezado no confirmado. Reversible con `REPORT_VIA_AGENT=True`; "documenta/documento/minuta" sin datos.
+
+- 0.2.14, extra `[rag]`: una release instalada sin el extra dejó `semantic_search` sin chromadb; ahora todo
+  `uv tool install` lo lleva y el doctor lo marca bloqueante. La limpieza del búfer de `publicar.sh` solo se probó
+  forzando la condición sobre un pipe, no en una terminal real; la instalación aislada con `[rag]` no se ejecutó en
+  GitHub tras el cambio.
 
 **(c) No probadas**
 - Más de un usuario o máquina (todas las mediciones son de un dev; el onboarding ajeno fue una

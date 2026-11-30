@@ -38,6 +38,7 @@ from minka.core.orchestrator.state_manager import StateManager
 from minka.core.schemas import ReviewDecision
 from minka.core.tools.analysis.citations import RepoIndex
 from minka.core.tools.git import branches as repo_branches
+from minka.core.tools.rag import chroma_client
 
 console = Console()
 
@@ -233,6 +234,11 @@ class Orchestrator:
         self.last_claims["inconsistent"] += checked.claims_inconsistent
         self.last_claims["risks_unsupported"] += checked.risks_unsupported
         return checked.text
+
+    def _warn_rag_unavailable(self) -> None:
+        """Si semantic_search falló por falta de chromadb en este paso, una línea tenue para el dev."""
+        if chroma_client.consume_rag_unavailable() and not self.quiet:
+            console.print(render.dim_line(chroma_client.RAG_UNAVAILABLE_NOTE))
 
     def _count_contradictions(self, result: str) -> None:
         """Contradicciones del paso con los anteriores del plan (contradiction_check.py). Solo contador:
@@ -622,6 +628,7 @@ class Orchestrator:
         )
         agent.response_profile = self.last_profile
         result = agent.run(task)
+        self._warn_rag_unavailable()
         result = self._verify_claims(result, request, agent)
         self.state.record_step(name, task, result)
         self._record_usage(agent)
@@ -993,6 +1000,7 @@ class Orchestrator:
                 )
                 agent.response_profile = self.last_profile
                 result = agent.run(task_with_ctx)
+                self._warn_rag_unavailable()
                 result = self._verify_claims(result, request, agent)
                 self._count_contradictions(result)
                 self.state.record_step(step["agent"], step["task"], result)

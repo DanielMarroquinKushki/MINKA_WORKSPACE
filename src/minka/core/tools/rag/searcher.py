@@ -9,6 +9,7 @@ degrada a "sin rerank" si el modelo no está disponible.
 """
 
 from minka.core import security
+from minka.core.tools.rag import chroma_client
 from minka.core.tools.rag.chroma_client import get_client
 from minka.core.tools.rag.indexer import get_or_create_collection
 
@@ -91,5 +92,10 @@ def semantic_search(
 
         return output
 
+    except chroma_client.ChromaUnavailable:
+        # Instalación sin el extra [rag]: el modelo recibe una salida útil (qué usar en su lugar) y el
+        # orquestador imprime la pista para el dev. Nada de esto toca el schema de la tool.
+        chroma_client.note_rag_unavailable()
+        return [{"error": chroma_client.RAG_UNAVAILABLE_RESULT}]
     except Exception as e:
         return [{"error": str(e)}]

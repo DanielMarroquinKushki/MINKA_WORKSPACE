@@ -119,7 +119,7 @@ jobs:
       - run: uv build
       - run: |
             export UV_TOOL_DIR="$(mktemp -d)" UV_TOOL_BIN_DIR="$(mktemp -d)"
-            uv tool install --python 3.12 "$(ls dist/*.whl)"
+            uv tool install --python 3.12 "minka-workspace[rag] @ $(ls dist/*.whl)"
             "$UV_TOOL_BIN_DIR/minka" --help
             MINKA_HOME="$(mktemp -d)" "$UV_TOOL_BIN_DIR/minka" --version
       - name: release.sh --dry-run (verificaciones y build; sin tag, sin instalación, sin remoto)

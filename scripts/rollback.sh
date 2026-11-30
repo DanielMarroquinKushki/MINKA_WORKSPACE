@@ -5,7 +5,7 @@
 # No toca los datos del usuario (MINKA_HOME, config_local.py, .env, knowledge, métricas):
 # solo cambia qué código corre bajo `uv tool`.
 #
-# Variables: MINKA_RELEASE_URL (origen git; default: el del README), MINKA_EXTRAS (p.ej. "[rag]"),
+# Variables: MINKA_RELEASE_URL (origen git; default: el del README), MINKA_EXTRAS (default "[rag]"; "" sin extra),
 #            UV_TOOL_DIR / UV_TOOL_BIN_DIR (los respeta; por defecto los de uv).
 set -euo pipefail
 
@@ -27,7 +27,7 @@ if [[ -z "$URL" && -f "$HERE/README.md" ]]; then
   URL="$(sed -n "s/.*@ \(git+https:\/\/[^@']*\)@v[0-9.]*'.*/\1/p" "$HERE/README.md" | head -1)"
 fi
 [[ -n "$URL" ]] || die "no sé desde dónde instalar: define MINKA_RELEASE_URL (p.ej. git+https://host/org/repo)"
-EXTRAS="${MINKA_EXTRAS:-}"
+EXTRAS="${MINKA_EXTRAS-[rag]}"
 
 echo "→ instalando ${DIST_NAME}${EXTRAS} desde ${URL}@${TAG}"
 uv tool install --no-progress --force "${DIST_NAME}${EXTRAS} @ ${URL}@${TAG}" >/dev/null 2>&1 \
