@@ -9,7 +9,8 @@ Qué hace, por repo de REPOS:
    compilar se listan los módulos de go.mod que no están en GOMODCACHE (lo que pediría red). Nunca se
    descarga nada. En macOS, si existe `sandbox-exec`, los comandos corren con `(deny network*)`.
 3. Solo build y vet (nunca `go test` ni `go generate`), tope TIMEOUT_SECONDS por repo (compartido).
-4. Salida: ok / fallo / omitido por repo y las primeras MAX_ERROR_LINES líneas de error pasadas por
+4. Salida: ok / fallo / omitido / "error de verificar" (fallo de la propia invocación, no del repo) por
+   repo y las primeras MAX_ERROR_LINES líneas de error pasadas por
    `security.redact`. Limpieza en `finally` (también ante Ctrl-C): `git worktree remove --force` y borrado
    del temporal. El árbol de trabajo del repo real no se modifica.
 
@@ -37,6 +38,15 @@ GIT_TIMEOUT = 60
 STATUS_OK = "ok"
 STATUS_FAIL = "fallo"
 STATUS_SKIPPED = "omitido"
+STATUS_TOOL = "error de verificar"  # fallo de la propia herramienta (flags, invocación), no del repo
+# Salidas de `go` que delatan un error de invocación de verificar, no un problema del código del repo.
+TOOL_ERROR_PATTERNS = (
+    "no main packages to build",
+    "must be a directory when compiling multiple packages",
+    "flag provided but not defined",
+    "unknown subcommand",
+    "invalid value for flag",
+)
 
 NO_GO = "go no está en el PATH"
 PASSTHROUGH_VARS = ("PATH", "TMPDIR")  # lo único del shell que entra al entorno de go
@@ -49,7 +59,7 @@ _REQUIRE_LINE_RE = re.compile(r"^\s*([A-Za-z0-9._~/-]+)\s+(v[0-9][^\s]*)")
 class RepoResult:
     alias: str
     status: str
-    detail: str = ""  # fase que falló ("go build", "go vet", "timeout") o motivo del omitido
+    detail: str = ""  # fase que falló ("go build", "go vet", "timeout"), motivo del omitido o "configuración de verificar (...)"
     errors: list[str] = field(default_factory=list)  # ≤ MAX_ERROR_LINES, redactadas
     snapshot: str = ""  # "stash" (cambios rastreados sin commitear) | "HEAD"
     untracked: int = 0  # archivos sin seguimiento que NO entran en la foto
@@ -196,6 +206,12 @@ def _run(cmd: list[str], cwd: Path, env: dict[str, str], timeout: float) -> tupl
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
 
+def is_tool_error(output: str) -> bool:
+    """True si la salida de `go` corresponde a un error de la propia invocación (TOOL_ERROR_PATTERNS)."""
+    low = (output or "").lower()
+    return any(p in low for p in TOOL_ERROR_PATTERNS)
+
+
 def _error_lines(output: str, worktree: Path, alias: str) -> list[str]:
     """Primeras MAX_ERROR_LINES líneas no vacías, con la ruta del worktree sustituida por el alias y
     pasadas por security.redact."""
@@ -239,7 +255,6 @@ def verify_repo(
     tmp = Path(tempfile.mkdtemp(prefix="minka-verificar-"))
     worktree = tmp / "src"
     home = tmp / "home"
-    bindir = tmp / "bin"
     worktree_added = False
     try:
         try:
@@ -255,14 +270,16 @@ def verify_repo(
             return result
         worktree_added = True
         home.mkdir()
-        bindir.mkdir()
         result.vendor = (worktree / "vendor").is_dir()
         if not result.vendor:
             result.missing_modules = missing_modules(worktree / "go.mod", genv["GOMODCACHE"])
         env = build_env(genv, home, result.vendor)
         deadline = monotonic() + timeout
+        # `go build ./...` sin -o: con varios paquetes (o uno que no es main) descarta el resultado y solo
+        # comprueba que compila; con `-o <dir>/` Go exige paquetes main y una librería fallaba con
+        # "no main packages to build". Si `./...` fuera un único main, el binario cae en el worktree temporal.
         for phase, cmd in (
-            ("go build", [go, "build", "-o", f"{bindir}{os.sep}", "./..."]),
+            ("go build", [go, "build", "./..."]),
             ("go vet", [go, "vet", "./..."]),
         ):
             code, output = _run([*prefix, *cmd], worktree, env, deadline - monotonic())
@@ -271,7 +288,11 @@ def verify_repo(
                 result.errors = _error_lines(output, worktree, alias)
                 return result
             if code != 0:
-                result.status, result.detail = STATUS_FAIL, phase
+                if is_tool_error(output):
+                    # Fallo de la invocación de verificar, no del código: se informa aparte.
+                    result.status, result.detail = STATUS_TOOL, f"configuración de verificar ({phase})"
+                else:
+                    result.status, result.detail = STATUS_FAIL, phase
                 result.errors = _error_lines(output, worktree, alias)
                 return result
         result.status = STATUS_OK
@@ -343,9 +364,10 @@ def format_result(r: RepoResult) -> str:
 
 
 def exit_code(results: list[RepoResult]) -> int:
-    """1 si algún repo falló; 2 si no se verificó ninguno (todos omitidos o lista vacía); 0 si no."""
+    """1 si algún repo falló; 2 si hubo un error de la herramienta o no se verificó ninguno (todos
+    omitidos o lista vacía); 0 si no."""
     if any(r.status == STATUS_FAIL for r in results):
         return 1
-    if not any(r.status == STATUS_OK for r in results):
+    if any(r.status == STATUS_TOOL for r in results) or not any(r.status == STATUS_OK for r in results):
         return 2
     return 0

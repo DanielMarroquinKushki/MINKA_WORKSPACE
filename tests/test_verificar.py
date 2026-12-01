@@ -236,3 +236,87 @@ def test_cli_recorre_todos_y_exit_1_con_un_fallo(tmp_path, monkeypatch):
     assert seen == ["a", "b"] and "a: ok" in result.output and "b: fallo (go vet)" in result.output
     seen.clear()
     assert CliRunner().invoke(minka_main.app, ["verificar", "--repo", "a"]).exit_code == 0 and seen == ["a"]
+
+
+# ---------------------------------------------------------------------------------------------------
+# 0.2.16: librerías sin paquetes main, errores de la herramienta aparte, invariante del repo de origen
+# ---------------------------------------------------------------------------------------------------
+
+LIB_OK = "package lib\n\n// Sum suma.\nfunc Sum(a, b int) int { return a + b }\n"
+
+
+def _lib_repo(root: Path) -> Path:
+    root.mkdir(parents=True)
+    (root / "go.mod").write_text("module example.com/lib\n\ngo 1.21\n", encoding="utf-8")
+    (root / "sum.go").write_text(LIB_OK, encoding="utf-8")
+    (root / "internal").mkdir()
+    (root / "internal" / "helper.go").write_text("package internal\n\nfunc Twice(x int) int { return x * 2 }\n", encoding="utf-8")
+    _git(root, "init", "-q", "-b", "main")
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "init")
+    return root
+
+
+def _fingerprint(repo: Path) -> tuple:
+    files = sorted(str(p.relative_to(repo)) for p in repo.rglob("*") if ".git" not in p.parts)
+    return (
+        _git(repo, "rev-parse", "HEAD"), _git(repo, "status", "--porcelain"), _git(repo, "stash", "list"),
+        _git(repo, "worktree", "list", "--porcelain"), files,
+    )
+
+
+@needs_go
+def test_libreria_sin_main_es_ok_y_no_deja_binarios(tmp_path, gocache):
+    repo = _lib_repo(tmp_path / "lib")
+    before = _fingerprint(repo)
+    r = verify.verify_repo("lib", repo, GO, timeout=120, sandbox=[])
+    assert r.status == verify.STATUS_OK and r.detail == "" and r.errors == [], r
+    assert _fingerprint(repo) == before  # status, worktrees, stash, HEAD y archivos idénticos
+    assert not _temp_leftovers()
+
+
+@needs_go
+def test_repo_con_main_sigue_ok_sin_binario_en_el_origen(tmp_path, gocache):
+    repo = _go_repo(tmp_path / "app")
+    (repo / "lib").mkdir()
+    (repo / "lib" / "lib.go").write_text("package lib\n\nfunc V() int { return 1 }\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "lib")
+    before = _fingerprint(repo)
+    r = verify.verify_repo("app", repo, GO, timeout=120, sandbox=[])
+    assert r.status == verify.STATUS_OK, r
+    assert _fingerprint(repo) == before and not (repo / "app").exists() and not (repo / "demo").exists()
+
+
+@needs_go
+def test_codigo_roto_es_fallo_con_el_error_de_go(tmp_path, gocache):
+    repo = _lib_repo(tmp_path / "rota")
+    (repo / "sum.go").write_text("package lib\n\nfunc Sum(a, b int) int { return a + c }\n", encoding="utf-8")
+    _git(repo, "commit", "-qam", "rompe")
+    before = _fingerprint(repo)
+    r = verify.verify_repo("rota", repo, GO, timeout=120, sandbox=[])
+    assert r.status == verify.STATUS_FAIL and r.detail == "go build"
+    assert any("undefined: c" in e for e in r.errors) and all(str(tmp_path) not in e for e in r.errors)  # sin ruta del worktree
+    assert _fingerprint(repo) == before
+
+
+def test_error_de_la_herramienta_se_informa_aparte(tmp_path, monkeypatch):
+    repo = _go_repo(tmp_path / "cfg")
+    monkeypatch.setattr(verify, "_run", lambda cmd, cwd, env, timeout: (1, "go: no main packages to build\n"))
+    r = verify.verify_repo("cfg", repo, "go", {"GOCACHE": "/c", "GOMODCACHE": "/m"}, timeout=7, sandbox=[])
+    assert r.status == verify.STATUS_TOOL and r.detail == "configuración de verificar (go build)"
+    assert r.errors == ["go: no main packages to build"] and not r.ok
+    assert verify.format_result(r).startswith("cfg: error de verificar (configuración de verificar (go build))")
+    assert verify.exit_code([r]) == 2
+    assert verify.exit_code([r, verify.RepoResult("x", verify.STATUS_FAIL, "go vet")]) == 1
+    assert verify.exit_code([verify.RepoResult("x", verify.STATUS_OK)]) == 0
+    # un error normal de compilación sigue siendo fallo del repo
+    monkeypatch.setattr(verify, "_run", lambda cmd, cwd, env, timeout: (1, "./a.go:3:2: undefined: c\n"))
+    r2 = verify.verify_repo("cfg", repo, "go", {"GOCACHE": "/c", "GOMODCACHE": "/m"}, timeout=7, sandbox=[])
+    assert r2.status == verify.STATUS_FAIL and r2.detail == "go build"
+    assert verify.is_tool_error("flag provided but not defined: -x") and not verify.is_tool_error("undefined: c")
+
+
+def test_build_sin_o_y_vet_igual():
+    text = Path(verify.__file__).read_text(encoding="utf-8")
+    assert '[go, "build", "./..."]' in text and '[go, "vet", "./..."]' in text and '"-o"' not in text

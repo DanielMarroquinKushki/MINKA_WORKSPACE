@@ -1,5 +1,28 @@
 # Cambios
 
+## 0.2.16 — `minka verificar` en repos sin paquetes main
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS` ni `MODELS`.
+
+- **Causa**: `verify.py` compilaba con `go build -o <tmp>/bin/ ./...`; con `-o` a un directorio Go exige paquetes
+  `main`, y una librería (sin `main`) fallaba en 1 s con "go: no main packages to build" informado como
+  "fallo (go build)" del repo.
+- **Arreglo**: `go build ./...` sin `-o` (con varios paquetes o uno que no es main descarta el resultado y solo
+  comprueba que compila; si `./...` fuera un único `main`, el binario cae en el worktree temporal, que se borra).
+  `go vet ./...` igual.
+- **Clasificación**: una salida de `go` que delata un error de la propia invocación (`TOOL_ERROR_PATTERNS`: "no main
+  packages to build", "-o must be a directory…", "flag provided but not defined", …) se informa como
+  `error de verificar (configuración de verificar (<fase>))`, no como fallo del repo; `exit_code` devuelve 2 en ese
+  caso (1 sigue reservado a fallos del código).
+- **Tests** (`tests/test_verificar.py`): librería sin `main` → ok y sin binarios; repo con `main` → ok sin binario en el
+  origen; código que no compila → fallo con el error de Go; error de herramienta inyectado → estado aparte y exit 2;
+  invariante HEAD/status/stash/worktrees/archivos del repo de origen idénticos antes y después.
+
+### Límites
+- `TOOL_ERROR_PATTERNS` es una lista cerrada de mensajes de `go`; un error de invocación con otro texto seguiría
+  saliendo como fallo del repo.
+- Probado con módulos Go temporales (con y sin `main`); no se ejecutó contra los repos reales del proyecto tras el cambio.
+
 ## 0.2.15 — `minka verificar` (go build + go vet sobre una foto del repo) y cobertura declarada ("declarado sin leer")
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS` ni `MODELS`.
