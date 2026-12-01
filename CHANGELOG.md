@@ -1,5 +1,37 @@
 # Cambios
 
+## 0.2.18 — memoria con cuarentena: minka propone, una persona aprueba
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS` ni `MODELS`.
+
+- **Hoy**: el motor solo leía `knowledge/team/` y el `session_log`; las entradas "Auto-guardado por inactividad
+  (workspace guardian)" las escribe `workspace_guardian.py` del workspace, un proceso externo al motor. Nada cambia ahí.
+- **Propuestas** (`core/memory/memoria.py`): al cerrar el REPL (`_propose_memory_on_exit`) o con `minka memoria proponer`
+  se generan hasta `MEMORIA_MAX_PROPUESTAS` (5) candidatas a partir de los turnos útiles de la sesión: líneas con cita
+  `archivo:línea`, sin marcas del verificador (⚠ sin respaldo, ⚠ sin fuente, ⚠ no existe, inferido…), con TODAS sus
+  citas verificadas hoy contra REPOS (`citation_check`), de turnos sin "declarado sin leer" (`Turn.claims`, nuevo), sin
+  encabezados ni bloques de código, ≤ 400 caracteres y sin duplicados. Nunca se guarda el pedido del usuario.
+- **Cuarentena**: `projects/<p>/memoria/pendientes/<id>.json` (id = fecha + hash del texto; fecha, texto, citas,
+  estado) con los helpers 0600/0700 de 0.2.17; retención `MEMORIA_KEEP_DAYS` (30) aplicada al listar; las rechazadas
+  se borran.
+- **Revisión**: `minka memoria revisar` pide a(probar) / r(echazar) / e(ditar) / s(altar) por propuesta; aprobar inserta
+  en el `session_log` del proyecto, más reciente arriba, una entrada `## <fecha> — Memoria aprobada por <usuario>`
+  (`MINKA_USER` o el usuario del sistema) con una viñeta por afirmación; el mismo día se agrupa. Es el único archivo de
+  `knowledge/team/` que se toca, y solo tras la decisión humana. También `minka memoria listar` y
+  `minka memoria descartar --todo`.
+- **Privacidad**: con `MINKA_PRIVATE=1` (o `MEMORIA_ENABLED=False`) no se genera nada; `security.scan_text` sobre cada
+  propuesta (y sobre el texto editado al aprobar): cualquier hallazgo la descarta.
+- Tests sin red (`tests/test_memoria_cuarentena.py`, 8): solo citas verificadas y nunca el pedido; nada se escribe sin
+  aprobar; `MINKA_PRIVATE` no genera; 0600/0700 con umask 022; un secreto descarta; retención y descartar; `revisar`
+  con entrada simulada; gancho de cierre del REPL.
+
+### Límites
+- `minka memoria proponer` fuera del REPL arranca un orquestador nuevo: solo propone si hay turnos restaurados en
+  memoria; el camino útil es el cierre del REPL. El texto de los turnos viene recortado a `HISTORY_RESULT_CHARS`.
+- "Declarado sin leer" se descarta por turno completo (el contador es por paso, no por línea).
+- Las afirmaciones se verifican por cita y marcas, no por sentido: una frase con cita correcta pero conclusión errónea
+  pasa a cuarentena y depende de la revisión humana.
+
 ## 0.2.17 — permisos de MINKA_HOME: todo nace 0600/0700 y el doctor revisa el árbol completo
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS` ni `MODELS`.

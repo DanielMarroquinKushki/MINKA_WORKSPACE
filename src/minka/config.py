@@ -150,6 +150,12 @@ PASTE_WARN_TOKENS = int(os.getenv("PASTE_WARN_TOKENS", "2000"))
 # config_local.py (o con la env ACTIVE_CONTEXT_DIR) cuando vive fuera del directorio de datos.
 ACTIVE_CONTEXT_DIR = os.getenv("ACTIVE_CONTEXT_DIR") or None
 LIVE_CONTEXT_ENABLED = os.getenv("LIVE_CONTEXT_ENABLED", "true").strip().lower() in ("1", "true", "yes")
+# Memoria con cuarentena (core/memory/memoria.py): al cerrar el REPL o con `minka memoria proponer` se
+# guardan hasta MEMORIA_MAX_PROPUESTAS afirmaciones con cita verificada en projects/<p>/memoria/pendientes/
+# (MEMORIA_KEEP_DAYS); una persona las aprueba con `minka memoria revisar`. Apagada en modo privado.
+MEMORIA_ENABLED = os.getenv("MEMORIA_ENABLED", "true").strip().lower() in ("1", "true", "yes")
+MEMORIA_MAX_PROPUESTAS = int(os.getenv("MEMORIA_MAX_PROPUESTAS", "5"))
+MEMORIA_KEEP_DAYS = int(os.getenv("MEMORIA_KEEP_DAYS", "30"))
 LIVE_CONTEXT_MAX_LINES = int(os.getenv("LIVE_CONTEXT_MAX_LINES", "60"))
 LIVE_CONTEXT_MAX_TOKENS = int(os.getenv("LIVE_CONTEXT_MAX_TOKENS", "750"))
 LIVE_CONTEXT_STALE_DAYS = int(os.getenv("LIVE_CONTEXT_STALE_DAYS", "7"))

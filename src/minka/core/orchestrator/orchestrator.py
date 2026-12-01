@@ -497,7 +497,7 @@ class Orchestrator:
             self.last_citations_symbol_far += checked.symbol_far
             self.last_citations_symbol_absent += checked.symbol_absent
         self.last_response_lines = len(result.splitlines()) if result else 0
-        self.memory.add(request, agents, result, useful)
+        self.memory.add(request, agents, result, useful, claims=dict(self.last_claims))
         return result
 
     def _get_agent(self, name: str):

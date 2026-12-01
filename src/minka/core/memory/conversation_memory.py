@@ -81,6 +81,7 @@ class Turn:
     result: str  # recortado, sin cabeceras
     useful: bool
     citations: list[str] = field(default_factory=list)
+    claims: dict = field(default_factory=dict)  # contadores del verificador de ese turno (memoria con cuarentena)
 
 
 class ConversationMemory:
@@ -89,9 +90,9 @@ class ConversationMemory:
         self.result_chars = result_chars
         self._turns: list[Turn] = []
 
-    def add(self, request: str, agents: list[str], result: str, useful: bool) -> Turn:
+    def add(self, request: str, agents: list[str], result: str, useful: bool, claims: dict | None = None) -> Turn:
         trimmed = trim_result(result, self.result_chars) if result else ""
-        turn = Turn(request, list(agents), trimmed, useful, citations_in(result))
+        turn = Turn(request, list(agents), trimmed, useful, citations_in(result), dict(claims or {}))
         self._turns.append(turn)
         return turn
 

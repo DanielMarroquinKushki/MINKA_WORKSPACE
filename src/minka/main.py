@@ -1094,7 +1094,119 @@ def main(
                 _print_run_summary(orchestrator, quiet)
         except (KeyboardInterrupt, EOFError):
             pass
+        _propose_memory_on_exit(orchestrator)
         console.print("\nSesión terminada. Hasta luego.")
+
+
+def _propose_memory_on_exit(orchestrator) -> None:
+    """Al cerrar el REPL: propuestas de memoria en cuarentena (nunca escribe en knowledge/team/)."""
+    from minka.core.memory import memoria
+
+    project = getattr(config, "ACTIVE_PROJECT", None)
+    if not project or not memoria.enabled(config):
+        return
+    try:
+        turns = list(getattr(orchestrator, "memory", None).turns) if getattr(orchestrator, "memory", None) else []
+        saved = memoria.propose_from_turns(config, project, turns, orchestrator._citation_index())
+    except Exception:  # noqa: BLE001 — la memoria nunca rompe el cierre
+        return
+    if saved:
+        console.print(
+            f"[dim]{len(saved)} propuesta(s) de memoria en cuarentena · revísalas con `minka memoria revisar`.[/dim]"
+        )
+
+
+memoria_app = typer.Typer(help="Memoria con cuarentena: minka propone, una persona aprueba (sin LLM).")
+app.add_typer(memoria_app, name="memoria")
+
+
+def _memoria_project(project: str | None) -> str:
+    _activate_project(project, quiet=True, required=False)
+    active = getattr(config, "ACTIVE_PROJECT", None)
+    if not active:
+        console.print("[red]No hay proyecto activo: usa --project o DEFAULT_PROJECT.[/red]")
+        raise typer.Exit(code=2)
+    return active
+
+
+@memoria_app.command("proponer", help="Genera propuestas desde la última sesión guardada (solo afirmaciones con cita verificada).")
+def memoria_proponer(project: str = typer.Option(None, "--project", help="Proyecto (default: el activo).")):
+    from minka.core.memory import memoria
+    from minka.core.orchestrator.orchestrator import Orchestrator
+
+    active = _memoria_project(project)
+    if not memoria.enabled(config):
+        console.print("memoria: apagada (MINKA_PRIVATE=1 o MEMORIA_ENABLED=False); no se genera nada.", markup=False)
+        raise typer.Exit(code=0)
+    orch = Orchestrator()
+    turns = list(orch.memory.turns)
+    saved = memoria.propose_from_turns(config, active, turns, orch._citation_index())
+    console.print(f"memoria: {len(saved)} propuesta(s) nueva(s) en cuarentena ({len(turns)} turno(s) revisados).", markup=False)
+
+
+@memoria_app.command("listar", help="Pendientes en cuarentena (aplica la retención de MEMORIA_KEEP_DAYS).")
+def memoria_listar(project: str = typer.Option(None, "--project", help="Proyecto (default: el activo).")):
+    from minka.core.memory import memoria
+
+    active = _memoria_project(project)
+    pending = memoria.list_pending(config, active)
+    if not pending:
+        console.print("memoria: sin propuestas pendientes.", markup=False)
+        return
+    for i, prop in enumerate(pending, 1):
+        console.print(memoria.format_proposal(prop, i, len(pending)), markup=False, highlight=False)
+
+
+@memoria_app.command("revisar", help="Revisa cada propuesta: a(probar) / r(echazar) / e(ditar) / s(altar). Aprobar escribe en el session_log.")
+def memoria_revisar(project: str = typer.Option(None, "--project", help="Proyecto (default: el activo).")):
+    from minka.core.memory import memoria
+
+    active = _memoria_project(project)
+    pending = memoria.list_pending(config, active)
+    if not pending:
+        console.print("memoria: sin propuestas pendientes.", markup=False)
+        return
+    user = memoria.reviewer()
+    approved = rejected = skipped = 0
+    for i, prop in enumerate(pending, 1):
+        console.print(memoria.format_proposal(prop, i, len(pending)), markup=False, highlight=False)
+        answer = typer.prompt("  a(probar) / r(echazar) / e(ditar) / s(altar)", default="s").strip().lower()[:1]
+        if answer == "a":
+            memoria.approve(config, active, prop.id, user=user)
+            approved += 1
+        elif answer == "e":
+            text = typer.prompt("  Texto final", default=prop.texto)
+            try:
+                memoria.approve(config, active, prop.id, text=text, user=user)
+                approved += 1
+            except ValueError as exc:
+                console.print(f"  no aprobada: {exc}", markup=False)
+                skipped += 1
+        elif answer == "r":
+            memoria.discard(config, active, prop.id)
+            rejected += 1
+        else:
+            skipped += 1
+    console.print(
+        f"memoria: {approved} aprobada(s) → {memoria.session_log_path(config, active).name} (aprobada por {user}), "
+        f"{rejected} rechazada(s) borrada(s), {skipped} pendiente(s).",
+        markup=False,
+    )
+
+
+@memoria_app.command("descartar", help="Borra propuestas pendientes (exige --todo).")
+def memoria_descartar(
+    project: str = typer.Option(None, "--project", help="Proyecto (default: el activo)."),
+    todo: bool = typer.Option(False, "--todo", help="Borra todas las pendientes del proyecto."),
+):
+    from minka.core.memory import memoria
+
+    active = _memoria_project(project)
+    if not todo:
+        console.print("memoria descartar exige --todo.", markup=False)
+        raise typer.Exit(code=2)
+    n = memoria.discard_all(config, active)
+    console.print(f"memoria: {n} propuesta(s) borrada(s).", markup=False)
 
 
 @app.command("trace", help="Lee o limpia las trazas locales por corrida (output/trace, TRACE_ENABLED o --trace).")
