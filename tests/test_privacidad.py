@@ -55,7 +55,7 @@ def datos(monkeypatch, tmp_path):
         ("EVALUATOR_ENABLED", False), ("META_AGENT_ENABLED", False), ("REPOS", {}),
     ):
         monkeypatch.setattr(config, key, value, raising=False)
-    (data / "projects" / "demo" / "evals").mkdir(parents=True)
+    metrics.mkdir_private(data / "projects" / "demo" / "evals")  # 0700: el doctor ahora revisa todo MINKA_HOME
     monkeypatch.setattr(base_agent.console, "print", lambda *a, **k: None)
     return data
 
@@ -190,14 +190,16 @@ def test_doctor_detecta_permisos_abiertos_en_estado_recibos_evals_y_draft(datos)
     out = config.OUTPUT_DIR
     for rel in ("state/current_run.json", "receipts/2026-01-01.md", "knowledge_draft/demo/architecture.md"):
         p = out / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
+        metrics.mkdir_private(p.parent)
         p.write_text("x")
         os.chmod(p, 0o644)
     evals = config.PROJECTS_DIR / "demo" / "evals" / "cases.json"
     evals.write_text("{}")
     os.chmod(evals, 0o644)
     loose = doctor.loose_permissions(config)
-    assert set(loose) == {"state/current_run.json", "receipts/2026-01-01.md", "knowledge_draft/demo/architecture.md", "demo/evals/cases.json"}
+    # rutas relativas a MINKA_HOME (DATA_DIR), que ahora se revisa completo
+    assert set(loose) == {"output/state/current_run.json", "output/receipts/2026-01-01.md",
+                          "output/knowledge_draft/demo/architecture.md", "projects/demo/evals/cases.json"}
 
 
 def test_recibos_casos_y_knowledge_draft_se_escriben_0600(datos, monkeypatch):

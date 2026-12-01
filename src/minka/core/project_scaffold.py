@@ -14,6 +14,7 @@ import shutil
 from pathlib import Path
 
 from minka.config_loader import config
+from minka.core import metrics
 
 # Nombre válido: kebab-case (minúsculas, números, guiones internos).
 _NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -72,14 +73,14 @@ def init_data_dir() -> dict:
     """Copia config.example.py y .env.example a config.DATA_DIR (config_local.py, .env).
     Nunca sobrescribe. Devuelve {"data_dir", "created": [...], "skipped": [...]}."""
     data_dir = Path(config.DATA_DIR)
-    data_dir.mkdir(parents=True, exist_ok=True)
+    metrics.mkdir_private(data_dir)
     created, skipped = [], []
     for src_name, dst_name in _INIT_FILES.items():
         dst = data_dir / dst_name
         if dst.exists():
             skipped.append(str(dst))
             continue
-        shutil.copyfile(Path(config.BASE_DIR) / src_name, dst)
+        metrics.copy_private(Path(config.BASE_DIR) / src_name, dst)  # config_local.py y .env nacen 0600
         created.append(str(dst))
     return {"data_dir": str(data_dir), "created": created, "skipped": skipped}
 
@@ -99,7 +100,7 @@ def apply_init_answers(
         text = local.read_text(encoding="utf-8")
         block = "REPOS = {\n" + "".join(f'    {alias!r}: {path!r},\n' for alias, path in repos.items()) + "}\n"
         new_text, n = re.subn(r"REPOS = \{.*?\n\}\n", block, text, count=1, flags=re.DOTALL)
-        local.write_text(new_text if n else text + "\n" + block, encoding="utf-8")
+        metrics.write_private(local, new_text if n else text + "\n" + block)
         touched.append(str(local))
     env = data_dir / ".env"
     if str(env) in created:
@@ -112,7 +113,7 @@ def apply_init_answers(
                 lines[i] = f"{key}={values[key]}"
                 seen.add(key)
         lines += [f"{k}={v}" for k, v in values.items() if k not in seen]
-        env.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        metrics.write_private(env, "\n".join(lines) + "\n")
         touched.append(str(env))
     return touched
 
@@ -193,7 +194,7 @@ def write_project_settings(
         text, n = re.subn(r"^REPOS = \{.*?^\}", block, text, count=1, flags=re.M | re.S)
         if not n:
             text += f"\n{block}\n"
-    config_path.write_text(text, encoding="utf-8")
+    metrics.write_private(config_path, text)
 
 
 def ensure_repos_root(data_dir: Path, repos_root: str) -> bool:
@@ -206,13 +207,13 @@ def ensure_repos_root(data_dir: Path, repos_root: str) -> bool:
             return False  # ya hay una raíz real: no se toca
         # Placeholder de la plantilla (carpeta inexistente): se reemplaza en su línea.
         text = text[: current.start()] + f"REPOS_ROOT = {repos_root!r}" + text[current.end() :]
-        local.write_text(text, encoding="utf-8")
+        metrics.write_private(local, text)
         return True
     if re.search(r"^REPOS_ROOT\s*=", text, re.M):
         return False
-    data_dir.mkdir(parents=True, exist_ok=True)
+    metrics.mkdir_private(data_dir)
     sep = "" if (not text or text.endswith("\n")) else "\n"
-    local.write_text(text + f'{sep}\n# Carpeta donde viven los repos del proyecto (rutas relativas de REPOS).\nREPOS_ROOT = {repos_root!r}\n', encoding="utf-8")
+    metrics.write_private(local, text + f'{sep}\n# Carpeta donde viven los repos del proyecto (rutas relativas de REPOS).\nREPOS_ROOT = {repos_root!r}\n')
     return True
 
 
@@ -248,8 +249,10 @@ def create_project(
     if not template_dir.is_dir():
         raise FileNotFoundError(f"No existe el template: {template_dir}")
 
-    # 1. Copia el template completo.
+    # 1. Copia el template completo y lo deja 0700/0600 (copytree conserva el umask); projects/ nace 0700.
+    metrics.mkdir_private(project_dir.parent)
     shutil.copytree(template_dir, project_dir)
+    metrics.harden_tree(project_dir)
 
     # 2. Renombra los .example a sus nombres reales.
     for example_rel, real_rel in _EXAMPLE_RENAMES.items():
@@ -262,13 +265,10 @@ def create_project(
     from minka.core.memory.live_context import active_context_dir as _ac_dir
 
     active_context_dir = _ac_dir(config)
-    active_context_dir.mkdir(parents=True, exist_ok=True)
+    metrics.mkdir_private(active_context_dir)
     active_context = active_context_dir / f"{name}.md"
     if not active_context.exists():
-        active_context.write_text(
-            _ACTIVE_CONTEXT_TEMPLATE.format(name=name, title=_title(name)),
-            encoding="utf-8",
-        )
+        metrics.write_private(active_context, _ACTIVE_CONTEXT_TEMPLATE.format(name=name, title=_title(name)))
 
     # 4. Escribe CORE_MODULE_NAME si se proporcionó.
     if core_module:
@@ -325,6 +325,6 @@ def _set_core_module(config_path: Path, core_module: str) -> bool:
         count=1,
     )
     if new_text != text:
-        config_path.write_text(new_text, encoding="utf-8")
+        metrics.write_private(config_path, new_text)
         return True
     return False

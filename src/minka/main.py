@@ -223,7 +223,7 @@ def _write_json_out(
     pricing_version) son adicionales: quien solo lee ok/result/usage no cambia.
     """
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        metrics.mkdir_private(path.parent)
         record = record or {}
         payload = {
             "ok": ok,
@@ -241,7 +241,7 @@ def _write_json_out(
             "baseline_usd": record.get("baseline_usd"),
             "pricing_version": record.get("pricing_version"),
         }
-        path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        metrics.write_private(path, json.dumps(payload, ensure_ascii=False))
         return True
     except OSError as exc:
         console.print(f"[yellow]No se pudo escribir --json-out ({exc}).[/yellow]")
@@ -1418,8 +1418,8 @@ def evals_routing(
     report = routing_evals.evaluate(cases, runs)
     console.print(routing_evals.format_report(report), markup=False, soft_wrap=True)
     if json_out:
-        json_out.parent.mkdir(parents=True, exist_ok=True)
-        json_out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        metrics.mkdir_private(json_out.parent)
+        metrics.write_private(json_out, json.dumps(report, ensure_ascii=False, indent=2))
         console.print(f"[dim]Reporte: {json_out}[/dim]")
 
 
@@ -1480,8 +1480,8 @@ def evals_quality(
     report = qe.evaluate(cases, getattr(config, "REPOS", {}), runs=runs, max_usd=max_usd, medians=medians)
     console.print(qe.format_report(report), markup=False, soft_wrap=True)
     if json_out:
-        json_out.parent.mkdir(parents=True, exist_ok=True)
-        json_out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        metrics.mkdir_private(json_out.parent)
+        metrics.write_private(json_out, json.dumps(report, ensure_ascii=False, indent=2))
         console.print(f"[dim]Reporte: {json_out}[/dim]")
     if report.get("stopped"):
         raise typer.Exit(code=3)
@@ -1735,5 +1735,12 @@ def verificar_cmd(
         raise typer.Exit(code=code)
 
 
-if __name__ == "__main__":
+def cli() -> None:
+    """Punto de entrada del ejecutable `minka`: todo lo que el proceso cree nace 0600/0700 aunque el umask
+    del shell sea 022 (los helpers de metrics ya lo garantizan archivo a archivo; esto es la red de seguridad)."""
+    os.umask(0o077)
     app()
+
+
+if __name__ == "__main__":
+    cli()

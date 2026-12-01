@@ -264,15 +264,15 @@ def run_checks(cfg, *, sso_cache_dir: Path | None = None, now: datetime | None =
                 critical=False,
             )
         )
-    # Permisos de los archivos de datos (métricas, logs, trazas, feedback, baseline): aviso, no bloquea.
+    # Permisos de MINKA_HOME completo (recursivo): archivos 0600 y directorios 0700; .DS_Store se ignora. Aviso.
     open_files = loose_permissions(cfg)
     checks.append(
         Check(
             "Permisos de datos",
             not open_files,
-            "métricas, logs, trazas y feedback en 0600" if not open_files
-            else f"{len(open_files)} archivo(s) con permisos más abiertos que 0600 (p.ej. {open_files[0]})",
-            "chmod 600 sobre esos archivos (y 700 sobre sus carpetas); las corridas nuevas ya se escriben así.",
+            "MINKA_HOME completo en 0600/0700" if not open_files
+            else f"{len(open_files)} ruta(s) fuera de 0600/0700 (p.ej. {open_files[0]})",
+            "`minka doctor --reparar-permisos` lo corrige; lo que minka crea ya nace 0600/0700.",
             critical=False,
         )
     )
@@ -317,63 +317,51 @@ DATA_SUBDIRS = ("metrics", "logs", "trace", "state", "receipts", "knowledge_draf
 ORPHAN_STATE_DAYS = 1
 
 
-def loose_permissions(cfg) -> list[str]:
-    """Rutas (relativas a OUTPUT_DIR, PROJECTS_DIR o DATA_DIR) de archivos de datos con bits de grupo/otros:
-    métricas, logs, trazas, estado, recibos, knowledge_draft, evals/*.json(l) de cada proyecto y `.chromadb`
-    (ahí también los directorios)."""
-    out: list[str] = []
-    output = Path(getattr(cfg, "OUTPUT_DIR", "."))
-    data = Path(getattr(cfg, "DATA_DIR", output.parent))
-    projects = Path(getattr(cfg, "PROJECTS_DIR", output / "no-projects"))
-    chroma = Path(getattr(cfg, "CHROMA_PATH", data / ".chromadb"))
-    candidates: list[tuple[Path, Path]] = []
-    for sub in DATA_SUBDIRS:
-        base = output / sub
-        if base.is_dir():
-            candidates += [(p, output) for p in base.rglob("*") if p.is_file()]
-    if projects.is_dir():
-        candidates += [(p, projects) for p in projects.glob("*/evals/*.json") if p.is_file()]
-        candidates += [(p, projects) for p in projects.glob("*/evals/*.jsonl") if p.is_file()]
-    if chroma.is_dir():
-        candidates += [(p, data) for p in [chroma, *chroma.rglob("*")]]
-    for p, root in candidates:
-        try:
-            if p.stat().st_mode & 0o077:
-                out.append(p.relative_to(root).as_posix())
-        except (OSError, ValueError):
+def data_roots(cfg) -> list[Path]:
+    """MINKA_HOME (DATA_DIR) y, si viven fuera de él, OUTPUT_DIR, PROJECTS_DIR y CHROMA_PATH. Sin duplicados."""
+    candidates = [getattr(cfg, k, None) for k in ("DATA_DIR", "OUTPUT_DIR", "PROJECTS_DIR", "CHROMA_PATH")]
+    roots: list[Path] = []
+    for r in candidates:
+        if not r:  # sin DATA_DIR configurado no se adivina nada (nunca el cwd)
             continue
+        r = Path(r)
+        if not r.exists() or any(r == x or x in r.parents for x in roots):
+            continue
+        roots.append(r)
+    return roots
+
+
+def loose_permissions(cfg) -> list[str]:
+    """Todo lo que hay bajo MINKA_HOME (y bajo OUTPUT_DIR/PROJECTS_DIR/CHROMA_PATH si viven fuera), recursivo:
+    archivo que no sea 0600 o directorio que no sea 0700 → "ruta" (directorios con "/" final), relativa a su
+    raíz; la raíz misma sale como "./". Se ignoran `.DS_Store` y los enlaces."""
+    from minka.core.metrics import PRIVATE_SKIP
+
+    out: list[str] = []
+    for root in data_roots(cfg):
+        for p in [root, *sorted(root.rglob("*"))]:
+            if p.is_symlink() or p.name in PRIVATE_SKIP:
+                continue
+            try:
+                mode = p.stat().st_mode & 0o777
+                if p.is_dir() and mode != 0o700:
+                    out.append((p.relative_to(root).as_posix() if p != root else ".") + "/")
+                elif p.is_file() and mode != 0o600:
+                    out.append(p.relative_to(root).as_posix())
+            except (OSError, ValueError):
+                continue
     return out
 
 
 def repair_permissions(cfg) -> list[str]:
-    """`doctor --reparar-permisos`: 0700 a los directorios y 0600 a los archivos de OUTPUT_DIR completo
-    (metrics, logs, trace, state, receipts, knowledge_draft…), de projects/*/evals y de `.chromadb`.
-    Devuelve las rutas cambiadas (relativas a OUTPUT_DIR, PROJECTS_DIR o DATA_DIR)."""
-    output = Path(getattr(cfg, "OUTPUT_DIR", "."))
-    data = Path(getattr(cfg, "DATA_DIR", output.parent))
-    projects = Path(getattr(cfg, "PROJECTS_DIR", output / "no-projects"))
-    chroma = Path(getattr(cfg, "CHROMA_PATH", data / ".chromadb"))
-    targets: list[tuple[Path, Path]] = []
-    if output.is_dir():
-        targets += [(p, output) for p in [output, *output.rglob("*")]]
-    if projects.is_dir():
-        for evals in projects.glob("*/evals"):
-            if evals.is_dir():
-                targets += [(p, projects) for p in [evals, *evals.rglob("*")]]
-    if chroma.is_dir():
-        targets += [(p, data) for p in [chroma, *chroma.rglob("*")]]
+    """`doctor --reparar-permisos`: 0700 a los directorios y 0600 a los archivos de MINKA_HOME completo (y de
+    OUTPUT_DIR/PROJECTS_DIR/CHROMA_PATH si viven fuera), recursivo; `.DS_Store` y enlaces se saltan.
+    Devuelve las rutas cambiadas como "rel → modo", relativas a su raíz."""
+    from minka.core.metrics import harden_tree
+
     changed: list[str] = []
-    for p, root in targets:
-        try:
-            if p.is_symlink():
-                continue
-            want = 0o700 if p.is_dir() else 0o600
-            if (p.stat().st_mode & 0o777) != want:
-                os.chmod(p, want)
-                rel = p.relative_to(root).as_posix() if p != root else "."
-                changed.append(f"{rel} → {want:o}")
-        except (OSError, ValueError):
-            continue
+    for root in data_roots(cfg):
+        changed += harden_tree(root)
     return changed
 
 

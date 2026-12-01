@@ -725,7 +725,9 @@ class BaseAgent(ABC):
         """Registra la ejecución en output/logs/ (JSONL). No falla si no puede."""
         try:
             log_dir = self.config.OUTPUT_DIR / "logs"
-            log_dir.mkdir(parents=True, exist_ok=True)
+            from minka.core import metrics as _metrics
+
+            _metrics.mkdir_private(log_dir)
             # Lo que toca disco pasa por la misma redacción que lo que va al modelo. En modo privado
             # (MINKA_PRIVATE=1) solo el hash y la longitud de la tarea, sin vista previa de la respuesta.
             entry = {
@@ -741,8 +743,6 @@ class BaseAgent(ABC):
                 entry["task"] = security.redact(task)[0]
                 entry["result_preview"] = security.redact(result[:500])[0]
             entry["usage"] = self.last_usage
-            from minka.core import metrics as _metrics
-
             _metrics.append_private(log_dir / "agent_runs.jsonl", json.dumps(entry, ensure_ascii=False))
         except Exception:  # noqa: BLE001 — el logging nunca debe romper el flujo
             pass

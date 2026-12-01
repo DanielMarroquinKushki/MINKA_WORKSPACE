@@ -169,13 +169,14 @@ def test_purge_simula_por_defecto_y_borra_con_yes(out_dir, monkeypatch):
 
 def test_doctor_avisa_permisos_abiertos_sin_bloquear(out_dir, monkeypatch):
     monkeypatch.setattr(config, "PROJECTS_DIR", out_dir / "projects", raising=False)
+    monkeypatch.setattr(config, "DATA_DIR", out_dir, raising=False)  # MINKA_HOME = out_dir: rutas relativas a él
     path = out_dir / "metrics" / "runs" / "2026-11-16.jsonl"
     metrics.append_private(path, "{}")
     assert doctor.loose_permissions(config) == []
     os.chmod(path, 0o644)
     assert doctor.loose_permissions(config) == ["metrics/runs/2026-11-16.jsonl"]
     check = [c for c in doctor.run_checks(config) if c.name == "Permisos de datos"][0]
-    assert check.ok is False and check.critical is False and "1 archivo(s)" in check.detail
+    assert check.ok is False and check.critical is False and "1 ruta(s)" in check.detail
     assert doctor.has_critical_failure([check]) is False
 
 

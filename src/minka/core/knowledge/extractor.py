@@ -516,7 +516,9 @@ def write_draft(draft: Draft, out_dir: Path) -> dict[str, Path]:
 
 def apply_draft(draft: Draft, extracted_dir: Path) -> dict[str, Path]:
     """Copia a knowledge/extracted/: crea si no existe; si existe escribe `.new`. Nunca sobrescribe."""
-    extracted_dir.mkdir(parents=True, exist_ok=True)
+    from minka.core import metrics
+
+    metrics.mkdir_private(extracted_dir)
     written: dict[str, Path] = {}
     for name, content in (
         ("architecture.md", draft.architecture),
@@ -525,6 +527,6 @@ def apply_draft(draft: Draft, extracted_dir: Path) -> dict[str, Path]:
         target = extracted_dir / name
         if target.exists():
             target = extracted_dir / f"{name}.new"
-        target.write_text(content, encoding="utf-8")
+        metrics.write_private(target, content)
         written[name] = target
     return written

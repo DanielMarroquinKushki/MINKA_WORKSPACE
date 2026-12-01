@@ -49,13 +49,60 @@ def baseline_path(cfg=None) -> Path:
     return Path((cfg or config).OUTPUT_DIR) / "metrics" / "baseline_v3.json"
 
 
+PRIVATE_SKIP = (".DS_Store",)  # lo único que el doctor y harden_tree ignoran
+
+
 def mkdir_private(path: Path) -> None:
-    """Directorio 0700 (se crea y se ajusta aunque ya existiera con permisos más abiertos)."""
+    """Directorio 0700, también los padres que haya que crear (mkdir(parents=True) los dejaría con el
+    umask, p.ej. 0755). Se ajusta aunque ya existiera con permisos más abiertos."""
+    path = Path(path)
+    missing: list[Path] = []
+    cur = path
+    while not cur.exists() and cur != cur.parent:
+        missing.append(cur)
+        cur = cur.parent
     path.mkdir(parents=True, exist_ok=True)
-    try:
-        os.chmod(path, 0o700)
-    except OSError:
-        pass
+    for p in missing or [path]:
+        try:
+            os.chmod(p, 0o700)
+        except OSError:
+            pass
+    if not missing:
+        try:
+            os.chmod(path, 0o700)
+        except OSError:
+            pass
+
+
+def copy_private(src: Path, dst: Path) -> None:
+    """Copia un archivo y lo deja 0600 (la carpeta destino 0700)."""
+    import shutil
+
+    mkdir_private(Path(dst).parent)
+    shutil.copyfile(src, dst)
+    os.chmod(dst, 0o600)
+
+
+def harden_tree(root: Path, relative_to: Path | None = None) -> list[str]:
+    """0700 a los directorios y 0600 a los archivos bajo `root` (incluido), saltando enlaces y PRIVATE_SKIP.
+    Devuelve las rutas cambiadas como "rel → modo" (relativas a `relative_to` o a `root`)."""
+    root = Path(root)
+    base = Path(relative_to) if relative_to else root
+    changed: list[str] = []
+    if not root.exists():
+        return changed
+    for p in [root, *sorted(root.rglob("*"))]:
+        if p.is_symlink() or p.name in PRIVATE_SKIP:
+            continue
+        try:
+            want = 0o700 if p.is_dir() else 0o600
+            if (p.stat().st_mode & 0o777) != want:
+                os.chmod(p, want)
+                rel = p.relative_to(base).as_posix() if p != base else "."
+                changed.append(f"{rel} → {want:o}")
+        except (OSError, ValueError):
+            continue
+    return changed
 
 
 @contextmanager

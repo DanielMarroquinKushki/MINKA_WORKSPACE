@@ -1,5 +1,26 @@
 # Cambios
 
+## 0.2.17 — permisos de MINKA_HOME: todo nace 0600/0700 y el doctor revisa el árbol completo
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS` ni `MODELS`.
+
+- **Permisos de MINKA_HOME**: auditoría: `knowledge init --apply` (`extractor.apply_draft`), todo
+  `project_scaffold` (`minka init`: `config_local.py` y `.env`; proyectos nuevos por `copytree`; `active-context`),
+  la traza (`RunTrace.event`), la carpeta `logs/` del agente, los `--json-out` y la carpeta del borrador de routing
+  nacían con el umask (0644/0755); además `mkdir_private(parents=True)` dejaba los padres nuevos con el umask. Ahora:
+  `mkdir_private` endurece también los padres que crea, `copy_private` y `harden_tree` nuevos en `metrics`, todas esas
+  escrituras usan los helpers, la traza abre con `os.open(…, 0o600)` y el ejecutable `minka` (`main:cli`) fija
+  `umask 077` como red de seguridad. `minka doctor` revisa MINKA_HOME completo y recursivo (archivos 0600, directorios
+  0700, `.DS_Store` ignorado; también OUTPUT_DIR/PROJECTS_DIR/CHROMA_PATH si viven fuera) y `--reparar-permisos` lo
+  corrige todo. Tests con umask 022 (`tests/test_permisos_umask.py`).
+
+### Límites
+- El `umask 077` lo fija solo el ejecutable `minka`; `bridge.py` y los tests llaman al código como librería y
+  dependen de los helpers. Lo que haya en MINKA_HOME antes de esta versión sigue abierto hasta correr
+  `minka doctor --reparar-permisos` (en el directorio de datos real: 29 archivos 0644 y 9 carpetas 0755 bajo
+  `projects/`, `config_local.py` 0644 y la raíz 0755, medido el 2026-12-01).
+- Probado con módulos Go temporales (con y sin `main`); no se ejecutó contra los repos reales del proyecto tras el cambio.
+
 ## 0.2.16 — `minka verificar` en repos sin paquetes main
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS` ni `MODELS`.

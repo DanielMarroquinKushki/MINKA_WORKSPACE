@@ -38,6 +38,9 @@ def _cfg(tmp_path: Path, **over) -> SimpleNamespace:
     (data / ".env").write_text("", encoding="utf-8")
     repo = tmp_path / "repo"
     repo.mkdir(exist_ok=True)
+    from minka.core import metrics as _metrics
+
+    _metrics.harden_tree(data)  # el doctor revisa MINKA_HOME completo: la fixture nace 0700/0600
     base = dict(
         DATA_DIR=data, PROJECTS_DIR=data / "projects", ACTIVE_CONTEXT_DIR=None, ACTIVE_PROJECT="demo",
         USE_BEDROCK=True, AWS_PROFILE="perfil", REPOS={"pos": str(repo)}, RAG_ENABLED=False,
@@ -176,10 +179,12 @@ def test_reparar_permisos_aplica_0700_0600_y_lista(tmp_path, monkeypatch):
     for key, value in (("OUTPUT_DIR", out), ("PROJECTS_DIR", projects), ("CHROMA_PATH", chroma), ("DATA_DIR", tmp_path)):
         monkeypatch.setattr(config, key, value, raising=False)
     changed = doctor.repair_permissions(config)
-    assert ". → 700" in changed and "state/current_run.json → 600" in changed and "demo/evals/cases.json → 600" in changed
-    assert ".chromadb → 700" in changed and ".chromadb/chroma.sqlite3 → 600" in changed and "demo/evals → 700" in changed
+    # una sola raíz: DATA_DIR = tmp_path contiene data/output, projects/ y .chromadb (tmp_path ya es 0700)
+    assert doctor.data_roots(config) == [tmp_path]
+    assert "data/output/state/current_run.json → 600" in changed and "projects/demo/evals/cases.json → 600" in changed
+    assert ".chromadb → 700" in changed and ".chromadb/chroma.sqlite3 → 600" in changed and "projects/demo/evals → 700" in changed
     assert _mode(out) == 0o700 and _mode(out / "state") == 0o700 and _mode(out / "receipts" / "2026-01-01.md") == 0o600
-    assert _mode(chroma / "col") == 0o700 and _mode(projects / "demo" / "knowledge" / "a.md") == 0o644
+    assert _mode(chroma / "col") == 0o700 and _mode(projects / "demo" / "knowledge" / "a.md") == 0o600  # todo MINKA_HOME, no solo evals
     assert doctor.loose_permissions(config) == [] and doctor.repair_permissions(config) == []
 
 
@@ -196,7 +201,7 @@ def test_cli_reparar_permisos_y_post_instalacion(tmp_path, monkeypatch):
     os.chmod(out / "state" / "x.json", 0o644)
     result = CliRunner().invoke(minka_main.app, ["doctor", "--reparar-permisos"])
     assert result.exit_code == 0, result.output
-    assert "doctor --reparar-permisos:" in result.output and "state/x.json → 600" in result.output and "✓ Repos" in result.output
+    assert "doctor --reparar-permisos:" in result.output and "output/state/x.json → 600" in result.output and "✓ Repos" in result.output
     result = CliRunner().invoke(minka_main.app, ["doctor", "--reparar-permisos"])
     assert "nada que corregir" in result.output
     result = CliRunner().invoke(minka_main.app, ["doctor", "--post-instalacion"])

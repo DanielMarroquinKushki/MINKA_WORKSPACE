@@ -72,7 +72,8 @@ class RunTrace:
             raise ValueError(f"evento de traza desconocido: {kind}")
         record = {"ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "event": kind, **_clean(fields)}
         try:
-            with self.path.open("a", encoding="utf-8") as fh:
+            fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)  # nace 0600 con cualquier umask
+            with os.fdopen(fd, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
             self.events += 1
         except OSError:

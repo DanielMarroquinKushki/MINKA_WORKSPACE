@@ -197,7 +197,8 @@ def draft_cases(cfg) -> tuple[Path, int, int]:
         "y mover a evals/routing_cases.json del proyecto. Contiene texto de pedidos: no versionar.",
         "cases": cases,
     }
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.chmod(dst, 0o600)
+    from minka.core import metrics
+
+    metrics.mkdir_private(dst.parent)
+    metrics.write_private(dst, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     return dst, len(cases), skipped
