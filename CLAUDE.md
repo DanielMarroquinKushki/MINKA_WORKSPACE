@@ -28,6 +28,14 @@ Backend y perfil AWS se configuran en `<DATA_DIR>/config_local.py` o en
   "en detalle" en el pedido hace lo mismo. `--debug` también desactiva el perfil breve.
 - `--plain` / `MINKA_PLAIN=1`: salida sin renderizar Markdown (`core/render.py`). Sin TTY,
   con `--quiet`, `--json-out` o `MINKA_SOURCE=bridge` ya sale cruda.
+- **Capa de presentación (solo TTY interactivo)**: actúa únicamente donde `render.should_render` da
+  verdadero (stdout es terminal y no hay `--plain`, `MINKA_PLAIN`, `--quiet`, `--json-out` ni
+  `MINKA_SOURCE=bridge`). Fuera de ahí la salida es la cruda de siempre, byte a byte, y la línea de
+  stderr del pie de corrida no cambia. Piezas: paneles por sección, color por cita y pie de cobertura
+  (0.2.20, `core/render.py` `print_response`/`footer`, llamados desde `main.py`); encabezado de arranque
+  del REPL con la marca "minka", barra inferior de `prompt_toolkit` y `/status` en paneles (0.2.22,
+  `core/shell.py`, `main.py` bajo el gate `nivel2`, `core/repl_input.py` `ReplReader(toolbar=…)`). Sin
+  Rich Live, sin spinner, sin temas; nunca toca prompts, schemas ni la respuesta cruda.
 - `minka stats [--day|--month] [--project] [--agent] [--source]`: tokens, cache, costo,
   rutas del router, cierres recortados, citas no encontradas y `prompt_hash` (línea base:
   sha256 de prompts + tools + MODELS; si aparece más de uno en el rango, las
@@ -138,6 +146,13 @@ quedamos?" al abrir la sesión responde con el contexto vivo sin modelo.
   (`core/orchestrator/coverage_check.py`): rutas vistas por paso solo en memoria (`BaseAgent.seen_paths`: args de
   `read_file`/`grep_code` y rutas en resultados) y contador `claims_unread` con la línea tenue "declarado sin leer: N"
   (sin ⚠, solo si N > 0); heurístico, sin relanzado. Límites en `CHANGELOG.md` → 0.2.15.
+- **0.2.20 / 0.2.22 (presentación)**: `core/render.py` dibuja la respuesta en paneles por sección con color por
+  cita (verde ok, amarillo lejano/sin fuente, rojo inexistente/sin respaldo) y un pie de cobertura; `core/shell.py`
+  añade el encabezado de arranque (versión, proyecto y origen, backend, topes, repo@rama del cwd, SSO del caché
+  local), la barra inferior (`PromptSession(bottom_toolbar=…)`: proyecto · repo@rama · turnos · gasto/tope ·
+  atajos, recalculada en cada redibujo) y `/status` en tres paneles. Todo solo con TTY y `should_render`;
+  en plano, `--quiet`, `--json-out`, `MINKA_PLAIN` o `MINKA_SOURCE=bridge` la salida es la de siempre. Tests:
+  `tests/test_shell_nivel2.py`, `tests/test_render*.py`.
 - **Búsqueda fuera del stack (0.2.7, `search_tools.py`)**: `grep_code`/`find_usages` con un nombre literal, glob
   del stack y 0 coincidencias recorren una vez `EXTRA_SEARCH_GLOBS` (`serverless.yml`, `*.yml`, `*.yaml`,
   `Makefile`, `*.sh`; `*.json` opcional por proyecto) saltando `EXTRA_SEARCH_SKIP` + `EXCLUDE_PATTERNS`
@@ -218,6 +233,11 @@ escritura en repos → core/orchestrator/approval_gate.py (diff + confirmación)
 - `core/knowledge/` — loader + `professional/` genérico (go, hexagonal, patterns, checklist).
 - `core/memory/` — memoria de sesión y persistente (Niveles 4-5 en stub).
 - `core/evaluator/` — evaluación y auto-mejora (Niveles 5-6 en stub).
+- `core/render.py`, `core/shell.py`, `core/repl_input.py` — capa de presentación del REPL (solo TTY
+  interactivo, gate `render.should_render`): render de Markdown y paneles con color por cita y pie
+  (0.2.20), encabezado de arranque, barra inferior y `/status` en paneles (0.2.22), lector del prompt
+  con pegado colapsado y Alt+Enter. `main.py` decide con `nivel2` cuándo usarla; sin TTY la salida es
+  la cruda.
 - `<DATA_DIR>/projects/<proyecto>/` — config, prompts, knowledge (extracted/professional
   /team) de cada proyecto; viven fuera del repo del motor. El contexto de corto plazo
   vive en `ACTIVE_CONTEXT_DIR/<proyecto>.md`, fuente única de verdad.

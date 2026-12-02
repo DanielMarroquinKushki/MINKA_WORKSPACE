@@ -1,5 +1,32 @@
 # Cambios
 
+## 0.2.22 — shell nivel 2: encabezado de arranque, barra inferior y /status en paneles (solo TTY interactivo)
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS` ni `MODELS`. Sin
+dependencias nuevas (rich y prompt_toolkit ya estaban). Todo vive detrás de `nivel2` = REPL con TTY y
+`render.should_render` verdadero; en modo plano, `--quiet`, `--json-out`, `MINKA_PLAIN`, `MINKA_SOURCE=bridge` o sin TTY
+la salida (banner "dev-agent", `/status` de texto) es byte a byte la de siempre y la línea de stderr no cambia.
+
+- **Encabezado de arranque** (`core/shell.py` `header`, `main._print_header_nivel2`): marca "minka" con la frase de la
+  minga y un panel con versión, proyecto y cómo se resolvió (`PROJECT_ORIGIN`: cwd, DEFAULT_PROJECT, --project o
+  elección), backend y perfil, topes (sesión, ráfaga, diario) y repo@rama del cwd si lo hay. Con Bedrock, el estado del
+  token SSO se lee del caché local (`doctor.sso_token_minutes`); sin red ni modelo al arrancar.
+- **Barra inferior** (`ReplReader(toolbar=…)` → `PromptSession(bottom_toolbar=…)`): proyecto · repo@rama · turnos ·
+  gasto/tope · atajos (/status /detalle /bien /mal). Es un callable que se evalúa en cada redibujo leyendo el orquestador,
+  así se actualiza tras cada turno; se recorta al ancho de la terminal. Sin Rich Live; el pegado multilínea, Enter y
+  Alt+Enter no cambian.
+- **/status en paneles** (`shell.status_panels`, `main._print_status_nivel2`): los mismos datos de hoy, extraídos a
+  `_status_fields`, en tres paneles (Sesión; Proyecto y repos; Memoria y feedback) con color por ✓/✗/⚠. Sin llamadas
+  nuevas. El panel de texto de siempre se construye desde los mismos campos.
+- Tests (`tests/test_shell_nivel2.py`): barra con `DummyOutput` (texto, sin barra, callable que falla); pegado
+  multilínea y Alt+Enter con barra activa; modo plano y `MINKA_PLAIN` con el banner de siempre; `NO_COLOR` conserva el
+  texto; anchos angostos; `/status` de texto byte a byte igual.
+
+### Límites
+- La barra inferior ocupa una línea de la terminal; en terminales muy angostas se recorta con elipsis.
+- El estado del SSO del encabezado es el del caché local (puede estar vigente y aun así fallar la red): es informativo.
+- Fuera de alcance, como se pidió: panel lateral, spinner, temas y cualquier cambio en la salida cruda.
+
 ## 0.2.21 — `knowledge init --with-model`: narrativa del borrador generada con el modelo, con citas verificadas
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts de agentes, schemas, `AGENT_TOOLS` ni

@@ -335,8 +335,8 @@ def _mark_bad_routing(orchestrator, rest: str) -> None:
     )
 
 
-def _print_status(turns: int, session_usd: float = 0.0, branches: str = "", feedback: dict | None = None) -> None:
-    """Comando /status — estado del sistema."""
+def _status_fields(turns: int, session_usd: float = 0.0, branches: str = "", feedback: dict | None = None) -> dict:
+    """Datos de /status (los de siempre, sin llamadas nuevas): los usa el panel de texto y el nivel 2."""
     if getattr(config, "USE_BEDROCK", False):
         token = config.get_aws_session().sso_token_status()
         if token["valid"]:
@@ -356,21 +356,56 @@ def _print_status(turns: int, session_usd: float = 0.0, branches: str = "", feed
         repo_parts.append(
             f"✓ {alias} ({count})" if count is not None else f"✗ {alias} (no encontrado)"
         )
-
-    lines = [
-        f" Sesión AWS : {aws_line}",
-        f" Backend    : {backend_line}",
-        f" Repos Go   : {' | '.join(repo_parts)}",
-        f" Ramas      : {branches or '—'}",
-        f" Feedback   : {(feedback or {}).get('bien', 0)} /bien · {(feedback or {}).get('mal', 0)} /mal en la sesión",
-        f" Memoria    : {turns} turnos en sesión",
-        f" Gasto      : ${session_usd:.2f} en la sesión (tope ${budget.session_max_usd():.2f}, "
+    return {
+        "aws": aws_line,
+        "backend": backend_line,
+        "repos": repo_parts,
+        "ramas": branches or "",
+        "feedback": f"{(feedback or {}).get('bien', 0)} /bien · {(feedback or {}).get('mal', 0)} /mal en la sesión",
+        "memoria": f"{turns} turnos en sesión",
+        "gasto": f"${session_usd:.2f} en la sesión (tope ${budget.session_max_usd():.2f}, "
         f"ráfaga {budget.burst_n()} corridas a <{budget.burst_gap_seconds():g} s)",
-        f" RAG        : {'activado' if config.RAG_ENABLED else 'desactivado (Nivel 4)'}",
-        f" Nivel      : {config.AUTONOMY_LEVEL} — "
-        + ("ApprovalGate activo" if config.AUTONOMY_LEVEL < 5 else "auto-aprobación"),
+        "rag": "activado" if config.RAG_ENABLED else "desactivado (Nivel 4)",
+        "nivel": f"{config.AUTONOMY_LEVEL} — " + ("ApprovalGate activo" if config.AUTONOMY_LEVEL < 5 else "auto-aprobación"),
+    }
+
+
+def _print_status(turns: int, session_usd: float = 0.0, branches: str = "", feedback: dict | None = None) -> None:
+    """Comando /status — estado del sistema (panel de texto de siempre)."""
+    f = _status_fields(turns, session_usd, branches, feedback)
+    lines = [
+        f" Sesión AWS : {f['aws']}",
+        f" Backend    : {f['backend']}",
+        f" Repos Go   : {' | '.join(f['repos'])}",
+        f" Ramas      : {f['ramas'] or '—'}",
+        f" Feedback   : {f['feedback']}",
+        f" Memoria    : {f['memoria']}",
+        f" Gasto      : {f['gasto']}",
+        f" RAG        : {f['rag']}",
+        f" Nivel      : {f['nivel']}",
     ]
     console.print(Panel("\n".join(lines), title="Estado del sistema", border_style="cyan"))
+
+
+def _print_status_nivel2(turns: int, session_usd: float = 0.0, branches: str = "", feedback: dict | None = None) -> None:
+    """/status en paneles por sección (solo nivel 2): mismos datos, color por estado."""
+    from minka.core import shell
+
+    for panel in shell.status_panels(_status_fields(turns, session_usd, branches, feedback)):
+        console.print(panel)
+
+
+def _print_header_nivel2() -> None:
+    """Encabezado de arranque del REPL (nivel 2): marca, frase y panel. Sin red ni modelo."""
+    from minka._app import version_text
+    from minka.core import doctor, shell
+
+    version = version_text().split(" · ")[0].removeprefix(f"{APP_NAME} ").strip() or "código fuente"
+    minutes = doctor.sso_token_minutes() if getattr(config, "USE_BEDROCK", False) else None
+    console.print(shell.header(
+        config, version=version, repo=shell.cwd_repo(), sso_minutes=minutes,
+        project=getattr(config, "ACTIVE_PROJECT", None), origin=getattr(config, "PROJECT_ORIGIN", None),
+    ))
 
 
 def _is_tty() -> bool:
@@ -804,13 +839,21 @@ def main(
     if ctx.invoked_subcommand:
         return
 
-    console.print(
-        Panel(
-            "[bold blue]dev-agent[/bold blue]\n"
-            "[dim]Sistema multi-agente para desarrollo asistido por IA[/dim]",
-            border_style="blue",
-        )
+    # Presentación nivel 2 (core/shell.py): solo REPL con TTY y should_render. Fuera de ahí, el banner de
+    # siempre, byte a byte.
+    nivel2 = (
+        task is None and interactive and _is_tty()
+        and not (init or new_project or index_repos or index_knowledge or evaluate or optimize_prompt or push_prompts)
+        and render.should_render(quiet=quiet, json_out=bool(json_out), plain=plain)
     )
+    if not nivel2:
+        console.print(
+            Panel(
+                "[bold blue]dev-agent[/bold blue]\n"
+                "[dim]Sistema multi-agente para desarrollo asistido por IA[/dim]",
+                border_style="blue",
+            )
+        )
 
     # Proyecto activo: --project > cwd > DEFAULT_PROJECT (core/project_resolver.py). Los
     # comandos de mantenimiento (--init, --new-project) no lo necesitan.
@@ -822,6 +865,9 @@ def main(
             # Estos flags toman el proyecto del argumento o validan por su cuenta.
             required=not (evaluate or optimize_prompt or push_prompts),
         )
+
+    if nivel2:
+        _print_header_nivel2()
 
     if level:
         config.AUTONOMY_LEVEL = level
@@ -1034,6 +1080,15 @@ def main(
 
     if interactive:
         reader = _make_reader()
+        if nivel2 and reader.tty:
+            from minka.core import shell
+
+            repo_cwd = shell.cwd_repo()
+            reader.toolbar = lambda: shell.toolbar_text(
+                project=getattr(config, "ACTIVE_PROJECT", None), repo=repo_cwd,
+                turns=len(getattr(orchestrator, "memory", [])), session_usd=float(getattr(orchestrator, "session_usd", 0.0) or 0.0),
+                ceiling=float(getattr(getattr(orchestrator, "budget", None), "ceiling", 0.0) or 0.0),
+            )
         keys = " Enter envía; Alt+Enter, salto de línea." if reader.tty else ""
         console.print(
             f"[dim]Escribe tu pedido en español.{keys} Comandos: /status, /clear, /detalle, /blame, /bien, /mal, salir.[/dim]\n"
@@ -1049,7 +1104,7 @@ def main(
                     break
                 if low == "/status":
                     branches = orchestrator.refresh_branches() if hasattr(orchestrator, "refresh_branches") else None
-                    _print_status(
+                    (_print_status_nivel2 if nivel2 else _print_status)(
                         len(getattr(orchestrator, "memory", [])),
                         getattr(orchestrator, "session_usd", 0.0),
                         branches.status_line() if branches is not None else "",

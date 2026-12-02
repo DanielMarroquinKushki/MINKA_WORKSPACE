@@ -67,8 +67,12 @@ class ReplReader:
         warn_tokens: int,
         pt_input=None,
         pt_output=None,
+        toolbar=None,
     ) -> None:
         self.console = console
+        # Callable sin argumentos → texto de la barra inferior (shell.toolbar_text); None = sin barra. Se
+        # consulta en cada redibujo de prompt_toolkit, así refleja el turno recién terminado.
+        self.toolbar = toolbar
         self.tty = tty
         self.collapse_lines = collapse_lines
         self.collapse_chars = collapse_chars
@@ -137,5 +141,16 @@ class ReplReader:
             history=InMemoryHistory(),
             multiline=True,
             key_bindings=bindings,
+            bottom_toolbar=self._bottom_toolbar,
             **extra,
         )
+
+    def _bottom_toolbar(self):
+        """Texto de la barra o None (sin barra) si no hay callable; un fallo nunca rompe el prompt."""
+        if self.toolbar is None:
+            return None
+        try:
+            text = self.toolbar()
+        except Exception:  # noqa: BLE001
+            return None
+        return text or None
