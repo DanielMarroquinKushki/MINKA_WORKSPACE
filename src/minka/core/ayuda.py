@@ -23,6 +23,13 @@ TICKET_RE = re.compile(r"\*?\s*Ticket:\s*([^*\n—]+)")
 ENTRY_DATE_RE = re.compile(r"^## (\d{4}-\d{2}-\d{2})")
 NEXT_STEP_MAX_LINES = 8
 NO_PROJECT = f"No hay proyecto activo: `{APP_NAME} --project <nombre>` o DEFAULT_PROJECT en config_local.py."
+# Encabezados que no sirven para una pregunta sugerida: se salta al siguiente.
+GENERIC_HEADINGS = frozenset({"vista general", "resumen", "introducción", "introduccion", "overview", "índice", "indice", "contenido"})
+
+
+def plain(text: str) -> str:
+    """Texto sin la negrita de Markdown (`**`), que en la terminal se vería literal."""
+    return (text or "").replace("**", "")
 
 
 def knowledge_present(config, project: str | None) -> bool:
@@ -58,7 +65,7 @@ def ticket(text: str) -> str | None:
 
 
 def first_heading(config, project: str | None) -> str | None:
-    """Primer `##` de knowledge/extracted/architecture.md, si existe."""
+    """Primer `##` de knowledge/extracted/architecture.md que no sea genérico (GENERIC_HEADINGS); None si no hay."""
     if not project:
         return None
     path = Path(config.PROJECTS_DIR) / project / "knowledge" / "extracted" / "architecture.md"
@@ -66,8 +73,11 @@ def first_heading(config, project: str | None) -> str | None:
         return None
     for ln in path.read_text(encoding="utf-8", errors="ignore").splitlines():
         m = HEADING_RE.match(ln)
-        if m:
-            return m.group(1).strip("` ")
+        if not m:
+            continue
+        heading = plain(m.group(1)).strip("` ")
+        if heading and heading.lower() not in GENERIC_HEADINGS:
+            return heading
     return None
 
 
@@ -127,4 +137,4 @@ def build(config, project: str | None, branches=None, live=None) -> list[str]:
     lines.append("Preguntas sugeridas:")
     lines.extend(f"  · {q}" for q in suggested_questions(project, ticket(live_text), repos, since, first_heading(config, project)))
     lines.append("También: /status, /detalle, /bien, /mal, salir.")
-    return [security.redact_for_screen(ln)[0] for ln in lines]
+    return [security.redact_for_screen(plain(ln))[0] for ln in lines]

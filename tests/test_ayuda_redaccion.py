@@ -152,6 +152,52 @@ def test_ayuda_mismo_texto_con_y_sin_color_y_fallo_forzado(tmp_path, monkeypatch
     assert cap.get().strip() == minka_main.AYUDA_FALLBACK and render.RENDER_ERRORS == ["ayuda: RuntimeError"]
 
 
+def test_seriales_de_8_y_tras_etiqueta_se_tapan_y_lo_demas_no(tmp_path, monkeypatch):
+    texto = (
+        "Terminal QA12B3CD con serial `X9Y8Z7W6` y S/N `ABC123`; la terminal maestra `000Z9ZZZ` y el repo pos/gateway/sender.go:118.\n"
+        "Ver ADR-035, 2026-12-02, v0.2.25, REDACTED y HTTP 503; el commit 4b459149 no es serial.\n"
+    )
+    out, counts = security.redact_for_screen(texto)
+    for valor in ("QA12B3CD", "X9Y8Z7W6", "ABC123", "000Z9ZZZ"):
+        assert valor not in out, valor
+    assert "serial `[REDACTED:SERIAL]`" in out and "S/N `[REDACTED:SERIAL]`" in out and "terminal maestra `[REDACTED:SERIAL]`" in out
+    assert out.startswith("Terminal [REDACTED:SERIAL] con")
+    assert counts["SERIAL"] == 4
+    for intacto in ("pos/gateway/sender.go:118", "ADR-035", "2026-12-02", "v0.2.25", "REDACTED y HTTP 503", "4b459149"):
+        assert intacto in out, intacto
+    # en las dos rutas de pantalla: "¿en qué quedamos?" y /ayuda
+    _project(tmp_path, monkeypatch, knowledge=True)
+    ac = tmp_path / "dev-agent" / "active-context" / "demo.md"
+    ac.write_text(ac.read_text(encoding="utf-8").replace("2. Confirmar trace 123456.", "2. Probar en el datáfono QA12B3CD, serial `X9Y8Z7W6`."), encoding="utf-8")
+    live = live_context.load_live_context(config, "demo")
+    assert "QA12B3CD" not in live.reply(7) and "X9Y8Z7W6" not in live.reply(7)
+    texto_ayuda = "\n".join(ayuda.build(config, "demo", None, live))
+    assert "QA12B3CD" not in texto_ayuda and "X9Y8Z7W6" not in texto_ayuda and "[REDACTED:SERIAL]" in texto_ayuda
+
+
+def test_ayuda_sin_asteriscos_y_salta_encabezados_genericos(tmp_path, monkeypatch):
+    proj = _project(tmp_path, monkeypatch, knowledge=True)
+    (proj / "knowledge" / "extracted" / "architecture.md").write_text(
+        "# demo\n\n## Vista general\n\ntexto\n\n## Resumen\n\n## **Flujo de reverso**\n\nmás\n", encoding="utf-8"
+    )
+    ac = tmp_path / "dev-agent" / "active-context" / "demo.md"
+    ac.write_text(ac.read_text(encoding="utf-8").replace("1. Compra con", "1. **Compra** con"), encoding="utf-8")
+    lines = ayuda.build(config, "demo", None, live_context.load_live_context(config, "demo"))
+    texto = "\n".join(lines)
+    assert "**" not in texto and "  1. Compra con KCV [REDACTED:KCV]" in texto
+    assert "  · ¿Cómo funciona Flujo de reverso?" in texto and "Vista general" not in texto and "Resumen" not in texto
+    (proj / "knowledge" / "extracted" / "architecture.md").write_text("# demo\n\n## Vista general\n\ntexto\n", encoding="utf-8")
+    assert ayuda.first_heading(config, "demo") is None
+    assert "  · ¿Qué riesgos tiene el código de demo?" in "\n".join(ayuda.build(config, "demo", None, None))
+
+
+def test_barra_inferior_lleva_ayuda():
+    from minka.core import shell
+
+    assert shell.SHORTCUTS.startswith("/ayuda ")
+    assert "/ayuda" in shell.toolbar_text(project="demo", repo=None, turns=0, session_usd=0.0, ceiling=5.0, width=200)
+
+
 def test_saludo_ambiguo_sugiere_ayuda_sin_cambiar_el_enrutado():
     assert router.ASK_AMBIGUOUS.endswith(", o escribe /ayuda.")
     decision = router.local_decision("hola", [], ["architecture_agent"], {})

@@ -143,6 +143,10 @@ def redact(text: str, enabled: bool | None = None) -> tuple[str, Counter]:
 _ARN_RE = re.compile(r"\barn:aws:[A-Za-z0-9-]+:[a-z0-9-]*:\d{0,12}:[^\s\"'`)\]]+")
 _KCV_RE = re.compile(r"(?i)\b(kcv|check_digits|checkdigits)\b([^\w\n]{0,4})([0-9A-F]{6})\b")
 _SERIAL_RE = re.compile(r"\b(?=[A-Z0-9]{13}\b)(?=(?:[A-Z0-9]*\d){3})(?=(?:[A-Z0-9]*[A-Z]){3})[A-Z0-9]{13}\b")
+# Serial corto: 8 alfanuméricos en mayúsculas con al menos una letra y un dígito (p. ej. el id de terminal).
+_SERIAL8_RE = re.compile(r"\b(?=[A-Z0-9]{8}\b)(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{8}\b")
+# Cualquier token entre backticks a menos de 3 palabras tras "serial", "S/N" o "terminal".
+_SERIAL_LABEL_RE = re.compile(r"(?i)\b(serial|s/n|terminal)\b((?:\s+[^\s`]+){0,2}\s*)`([^`\n]+)`")
 _BIN_LABEL_RE = re.compile(r"(?i)\b(bin(?:es)?)\b([^\d\n]{0,12})(\d{6,8})\b")
 _BIN_TICK_RE = re.compile(r"`([345]\d{5,7})`")
 _TRACE_RE = re.compile(r"(?i)\b(trace|systemtrace|system_trace|f11)\b([^\w\n]{0,4})(\d{5,8})\b")
@@ -168,8 +172,15 @@ def redact_for_screen(text: str) -> tuple[str, Counter]:
     out = _BIN_LABEL_RE.sub(_labeled("BIN"), out)
     out, n = _BIN_TICK_RE.subn("`[REDACTED:BIN]`", out)
     counts["BIN"] += n
-    out, n = _SERIAL_RE.subn("[REDACTED:SERIAL]", out)
-    counts["SERIAL"] += n
+
+    def _serial_after_label(m: re.Match) -> str:
+        counts["SERIAL"] += 1
+        return f"{m.group(1)}{m.group(2)}`[REDACTED:SERIAL]`"
+
+    out = _SERIAL_LABEL_RE.sub(_serial_after_label, out)
+    for rx in (_SERIAL_RE, _SERIAL8_RE):
+        out, n = rx.subn("[REDACTED:SERIAL]", out)
+        counts["SERIAL"] += n
     return out, Counter({k: v for k, v in counts.items() if v})
 
 

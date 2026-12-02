@@ -18,7 +18,7 @@ from rich.table import Table
 from rich.text import Text
 
 TAGLINE = "minga: trabajo en equipo entre personas y agentes sobre tu código"
-SHORTCUTS = "/status /detalle /bien /mal"
+SHORTCUTS = "/ayuda /status /detalle /bien /mal"
 TOOLBAR_MIN_WIDTH = 20
 
 

@@ -1,5 +1,31 @@
 # Cambios
 
+## 0.2.26 — redacción de seriales y pulido de /ayuda
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS`, `MODELS`, router,
+planner, agentes, verificador, topes, costos, ApprovalGate ni memoria; `security.redact` y lo que viaja al modelo no
+cambian. Sin dependencias nuevas. Salida cruda, stderr y bridge idénticos.
+
+- **Seriales en pantalla** (`security.redact_for_screen`): además del patrón de 13 alfanuméricos, se tapan (a) 8
+  alfanuméricos en mayúsculas con al menos una letra y un dígito y (b) cualquier token entre backticks a menos de 3 palabras
+  tras "serial", "S/N" o "terminal"; siempre `[REDACTED:SERIAL]` y la etiqueta se conserva. Aplica a las mismas rutas de
+  0.2.25: la respuesta a "¿en qué quedamos?" y `/ayuda`.
+- **`/ayuda`**: el texto mostrado va sin la negrita `**` de Markdown; para la pregunta sugerida se saltan los encabezados
+  genéricos de `architecture.md` ("Vista general", "Resumen", "Introducción", "Overview", "Índice", "Contenido") y, si no
+  queda otro, la pregunta cae a la forma genérica sobre el proyecto; `/ayuda` aparece en la barra inferior
+  (`shell.SHORTCUTS`).
+- **Arranque del REPL** en dos líneas desde la columna 0 ("Escribe tu pedido…" y "Comandos: …") en vez de una sola línea
+  que el ancho de la terminal cortaba a mitad de la lista de comandos.
+- Tests (`tests/test_ayuda_redaccion.py`, datos sintéticos): seriales de 8 y 13 y tras etiqueta tapados en texto, en
+  "¿en qué quedamos?" y en `/ayuda`, con conteo exacto; rutas, ADR, fechas, versiones, "REDACTED", códigos HTTP y hashes de
+  commit en minúsculas intactos; `/ayuda` sin `**` y con el encabezado genérico saltado; barra con `/ayuda`.
+
+### Límites
+
+- Sigue siendo heurístico: un código en mayúsculas con dígitos de 8 o 13 caracteres que no sea un serial también se tapa,
+  un token entre backticks tras "terminal" se tapa aunque no sea serial, y un KCV sin la palabra "KCV" delante no se tapa.
+  Solo afecta a lo que se imprime.
+
 ## 0.2.25 — redactar al imprimir y /ayuda contextual
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS`, `MODELS`,

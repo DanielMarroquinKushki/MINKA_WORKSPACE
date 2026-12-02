@@ -1177,9 +1177,9 @@ def main(
                 ceiling=float(getattr(getattr(orchestrator, "budget", None), "ceiling", 0.0) or 0.0),
             )
         keys = " Enter envía; Alt+Enter, salto de línea." if reader.tty else ""
-        console.print(
-            f"[dim]Escribe tu pedido en español.{keys} Comandos: /ayuda, /status, /clear, /detalle, /blame, /bien, /mal, salir.[/dim]\n"
-        )
+        # Dos líneas desde la columna 0: la segunda ya no nace del corte por ancho de una sola línea larga.
+        console.print(f"[dim]Escribe tu pedido en español.{keys}[/dim]")
+        console.print("[dim]Comandos: /ayuda, /status, /clear, /detalle, /blame, /bien, /mal, salir.[/dim]\n")
         try:
             while True:
                 # Texto ya expandido: la memoria y el router nunca ven el marcador del pegado.
