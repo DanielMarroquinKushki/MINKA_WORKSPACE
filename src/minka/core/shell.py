@@ -85,6 +85,44 @@ def toolbar_text(*, project: str | None, repo: tuple[str, str] | None, turns: in
     return fit(" · ".join(parts), width or shutil.get_terminal_size((0, 0)).columns)
 
 
+# Estilo de la barra inferior (prompt_toolkit): sin el fondo invertido por defecto, solo los 16 colores ANSI
+# (tonos tenues). Con NO_COLOR, sin color alguno.
+TOOLBAR_STYLE = {
+    "bottom-toolbar": "noreverse bg:ansiblack ansigray",
+    "bottom-toolbar.text": "noreverse",
+    "bottom-toolbar.project": "noreverse bold ansicyan",
+    "bottom-toolbar.repo": "noreverse ansiyellow",
+    "bottom-toolbar.turns": "noreverse ansigray",
+    "bottom-toolbar.cost": "noreverse ansimagenta",
+    "bottom-toolbar.keys": "noreverse ansibrightblack",
+    "bottom-toolbar.sep": "noreverse ansibrightblack",
+}
+TOOLBAR_STYLE_NO_COLOR = {k: "noreverse" for k in TOOLBAR_STYLE}
+
+
+def toolbar_style() -> dict[str, str]:
+    import os
+
+    return TOOLBAR_STYLE_NO_COLOR if os.environ.get("NO_COLOR") else TOOLBAR_STYLE
+_SEGMENT_CLASSES = ("project", "repo", "turns", "cost", "keys")
+
+
+def toolbar_segments(text: str) -> list[tuple[str, str]]:
+    """El texto de la barra partido por " · " como pares (clase, texto) para prompt_toolkit; mismo contenido."""
+    parts = text.split(" · ")
+    if len(parts) < len(_SEGMENT_CLASSES):  # sin repo: el segundo hueco no es repo
+        classes = [c for c in _SEGMENT_CLASSES if c != "repo"]
+    else:
+        classes = list(_SEGMENT_CLASSES)
+    out: list[tuple[str, str]] = []
+    for i, part in enumerate(parts):
+        if i:
+            out.append(("class:bottom-toolbar.sep", " · "))
+        cls = classes[i] if i < len(classes) else "keys"
+        out.append((f"class:bottom-toolbar.{cls}", part))
+    return out
+
+
 def _mark(text: str) -> Text:
     style = "green" if text.startswith("✓") else "red" if text.startswith("✗") else "yellow" if text.startswith("⚠") else ""
     return Text(text, style=style)

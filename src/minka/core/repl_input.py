@@ -136,21 +136,33 @@ class ReplReader:
             extra["input"] = self._pt_input
         if self._pt_output is not None:
             extra["output"] = self._pt_output
+        from prompt_toolkit.styles import Style
+
+        from minka.core.shell import toolbar_style
+
         return PromptSession(
             message=[("bold fg:ansigreen", PROMPT)],
             history=InMemoryHistory(),
             multiline=True,
             key_bindings=bindings,
             bottom_toolbar=self._bottom_toolbar,
+            style=Style.from_dict(toolbar_style()),  # barra oscura (16 colores ANSI), sin el fondo invertido
             **extra,
         )
 
     def _bottom_toolbar(self):
-        """Texto de la barra o None (sin barra) si no hay callable; un fallo nunca rompe el prompt."""
+        """Barra inferior como texto con formato (segmentos tenues) o None si no hay callable o está vacía;
+        un fallo nunca rompe el prompt."""
         if self.toolbar is None:
             return None
         try:
             text = self.toolbar()
         except Exception:  # noqa: BLE001
             return None
-        return text or None
+        if not text:
+            return None
+        from prompt_toolkit.formatted_text import FormattedText
+
+        from minka.core.shell import toolbar_segments
+
+        return FormattedText(toolbar_segments(text))

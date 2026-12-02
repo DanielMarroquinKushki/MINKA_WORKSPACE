@@ -170,19 +170,25 @@ def _print_investigation(orchestrator, arg: str) -> None:
             return
         turn = int(arg)
     inv = orchestrator.investigation(turn)
-    if inv is None:
+    detail = list(getattr(orchestrator, "last_detail_lines", None) or []) if turn is None else []
+    if inv is None and not detail:
         console.print("[dim]No hay investigación oculta para ese pedido.[/dim]")
         return
-    console.print(render.dim_line(f"Investigación del pedido {inv['turn']} · {', '.join(inv['agents'])}"))
-    lines = inv["text"].split("\n")
-    for start in range(0, len(lines), INVESTIGATION_PAGE_LINES):
-        console.print("\n".join(lines[start : start + INVESTIGATION_PAGE_LINES]), markup=False, highlight=False)
-        if start + INVESTIGATION_PAGE_LINES < len(lines):
-            answer = console.input(
-                f"[dim]— {start + INVESTIGATION_PAGE_LINES}/{len(lines)} líneas · Enter sigue, q sale —[/dim] "
-            )
-            if answer.strip().lower() == "q":
-                break
+    if inv is not None:
+        console.print(render.dim_line(f"Investigación del pedido {inv['turn']} · {', '.join(inv['agents'])}"))
+        lines = inv["text"].split("\n")
+        for start in range(0, len(lines), INVESTIGATION_PAGE_LINES):
+            console.print("\n".join(lines[start : start + INVESTIGATION_PAGE_LINES]), markup=False, highlight=False)
+            if start + INVESTIGATION_PAGE_LINES < len(lines):
+                answer = console.input(
+                    f"[dim]— {start + INVESTIGATION_PAGE_LINES}/{len(lines)} líneas · Enter sigue, q sale —[/dim] "
+                )
+                if answer.strip().lower() == "q":
+                    break
+    if detail:  # modo render: lo que fuera de render va a stderr (tokens, cache, ramas, ausencias, declarado sin leer)
+        console.print(render.dim_line("Corrida"))
+        for line in detail:
+            console.print(render.dim_line(line))
 
 
 def _make_reader():
@@ -632,6 +638,29 @@ def _check_absences(orchestrator, result) -> None:
         check(result)
 
 
+def _run_summary_lines(orchestrator, record: dict) -> list[str]:
+    """Las mismas líneas que `_print_run_summary` manda a stderr, como texto, para /detalle en modo render."""
+    lines = [metrics.format_run_summary(record)]
+    if record.get("citations_total"):
+        lines.append(
+            f"{record['citations_total']} citas verificadas, {record.get('citations_missing') or 0} no encontradas · símbolo: ok "
+            f"{record.get('citations_ok') or 0}, lejano {record.get('citations_symbol_far') or 0}, ausente {record.get('citations_symbol_absent') or 0}"
+        )
+    if record.get("claims_contradictory"):
+        lines.append(f"contradicciones entre pasos: {record['claims_contradictory']}")
+    if record.get("claims_unread"):
+        lines.append(f"declarado sin leer: {record['claims_unread']}")
+    if record.get("security_input_redacted"):
+        lines.append(f"redactado en entrada: {record['security_input_redacted']}")
+    branches = getattr(orchestrator, "branches", None)
+    if branches is not None and branches.off_base():
+        lines.append(f"ramas: {branches.status_line()}")
+    absences = getattr(orchestrator, "last_absences", None)
+    if absences is not None and absences.said:
+        lines.append(absences.summary)
+    return lines
+
+
 BLAME_USAGE = "uso: /blame archivo:a-b (o archivo:a); solo archivos de REPOS"
 _BLAME_ARG_RE = re.compile(r"^(?P<path>\S+?):(?P<start>\d+)(?:-(?P<end>\d+))?$")
 
@@ -657,22 +686,41 @@ def blame_text(arg: str) -> str:
     return git_tools.git_blame(str(root), real.relative_to(root).as_posix(), start, end)
 
 
-def _print_footer(orchestrator, shown: bool) -> None:
-    """Pie de cobertura en stdout, solo en modo render (TTY interactivo) y tras `_check_absences`:
-    agente, perfil, costo, citas ok/total, sin respaldo y ausencias. La línea de stderr no cambia."""
+def _print_footer(orchestrator, shown: bool, text: str = "") -> None:
+    """Tabla "Evidencia" y bloque "Antes de actuar" (problemas + UNA línea resumen) en stdout, solo en modo render
+    (TTY interactivo) y tras `_check_absences`. Si el dibujo nuevo falla, queda el pie de una línea de 0.2.22. La
+    línea de stderr no cambia; el texto del modelo tampoco."""
     record = getattr(orchestrator, "last_run_record", None)
     if not shown or not record:
         return
-    console.print(
-        render.footer(record, getattr(orchestrator, "last_profile", None), getattr(orchestrator, "last_absences", None))
-    )
+    absences = getattr(orchestrator, "last_absences", None)
+    items = getattr(orchestrator, "last_citation_items", None)
+    if record.get("plan"):  # saludos y respuestas sin agente: pie mínimo, sin tabla
+        try:
+            table = render.evidence_table(text, items, absences, width=console.width, record=record)
+            if table is not None:
+                console.print(table)
+        except Exception as exc:  # noqa: BLE001 — la tabla es adicional
+            render.note_render_error("evidence_table", exc)
+    try:
+        console.print(render.footer(record, getattr(orchestrator, "last_profile", None), absences))
+    except Exception as exc:  # noqa: BLE001 — sin pie antes que sin respuesta
+        render.note_render_error("footer", exc)
 
 
-def _print_run_summary(orchestrator, quiet: bool) -> None:
-    """Línea final de la corrida en stderr (tokens, cache, costo, tiempo, agentes)."""
+def _print_run_summary(orchestrator, quiet: bool, shown: bool = False) -> None:
+    """Línea final de la corrida en stderr (tokens, cache, costo, tiempo, agentes) y sus líneas tenues. En modo
+    render (`shown`) no van a stderr: se guardan en `orchestrator.last_detail_lines` y las muestra /detalle; fuera
+    de render salen igual que siempre."""
     if quiet or os.getenv(QUIET_ENV):
         return
     record = getattr(orchestrator, "last_run_record", None)
+    if shown and record:
+        try:
+            orchestrator.last_detail_lines = _run_summary_lines(orchestrator, record)
+        except Exception as exc:  # noqa: BLE001
+            render.note_render_error("detail_lines", exc)
+        return
     if record:
         # soft_wrap: una sola línea, sin cortes por ancho de terminal (parseable).
         stderr_console.print(
@@ -1059,8 +1107,8 @@ def main(
             result, console, render=shown, citations=getattr(orchestrator, "last_citation_items", None)
         )
         _check_absences(orchestrator, result)
-        _print_footer(orchestrator, shown)
-        _print_run_summary(orchestrator, quiet)
+        _print_footer(orchestrator, shown, result if isinstance(result, str) else "")
+        _print_run_summary(orchestrator, quiet, shown=shown)
         # last_run_ok distingue "corrió y respondió" de "no pudo correr"
         # (p.ej. sesión AWS expirada, que devuelve un string, no una excepción).
         ok = getattr(orchestrator, "last_run_ok", True)
@@ -1161,8 +1209,8 @@ def main(
                 )
                 console.print()
                 _check_absences(orchestrator, result)
-                _print_footer(orchestrator, shown)
-                _print_run_summary(orchestrator, quiet)
+                _print_footer(orchestrator, shown, result if isinstance(result, str) else "")
+                _print_run_summary(orchestrator, quiet, shown=shown)
         except (KeyboardInterrupt, EOFError):
             pass
         _propose_memory_on_exit(orchestrator)

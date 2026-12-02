@@ -31,7 +31,10 @@ def test_toolbar_con_dummy_output_texto_sin_barra_y_callable_que_falla():
     with create_pipe_input() as pipe:
         r = _reader(pipe, toolbar=lambda: "demo · 2 turnos · $0.10/$5.00")
         session = r.session()
-        assert session.bottom_toolbar() == "demo · 2 turnos · $0.10/$5.00" and r._bottom_toolbar() == "demo · 2 turnos · $0.10/$5.00"
+        texto = "".join(t for _, t in session.bottom_toolbar())
+        assert texto == "demo · 2 turnos · $0.10/$5.00" and "".join(t for _, t in r._bottom_toolbar()) == texto
+        assert all(cls.startswith("class:bottom-toolbar.") for cls, _ in r._bottom_toolbar())
+        assert session.style.style_rules and any("noreverse" in rule for _, rule in session.style.style_rules)  # oscura, sin invertir
         r.toolbar = None
         assert r._bottom_toolbar() is None  # sin barra
 

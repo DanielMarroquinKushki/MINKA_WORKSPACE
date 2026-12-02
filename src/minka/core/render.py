@@ -25,6 +25,7 @@ daltonismo), y `footer` arma la línea de cobertura para stdout. En modo crudo d
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import sys
@@ -204,56 +205,208 @@ def split_sections(text: str) -> tuple[str | None, list[tuple[str | None, str]]]
     return h1, out
 
 
+RENDER_ERRORS: list[str] = []  # fallos del dibujo nuevo (se registran, no se muestran); el texto nunca se pierde
+_log = logging.getLogger("minka.render")
+
+
+def note_render_error(where: str, exc: BaseException) -> None:
+    RENDER_ERRORS.append(f"{where}: {type(exc).__name__}")
+    _log.debug("render %s falló: %s", where, exc, exc_info=False)
+
+
+def is_one_liner(text: str) -> bool:
+    """Una sola línea de prosa sin encabezados (saludos, confirmaciones): sale sin caja."""
+    lines = [ln for ln in (text or "").splitlines() if ln.strip()]
+    return len(lines) == 1 and not _SECTION_RE.match(lines[0]) and not lines[0].lstrip().startswith("#")
+
+
 def print_response(
     text: str, console: Console, *, render: bool, citations=None, rule: bool = True
 ) -> None:
-    """Respuesta por paneles con color (modo render) o cruda, idéntica a `print_result` (modo crudo)."""
+    """Respuesta por paneles con color (modo render) o cruda, idéntica a `print_result` (modo crudo).
+    Si el dibujo nuevo falla por lo que sea, se imprime con `print_result` (render de 0.2.22 en crudo): el
+    texto del modelo se muestra completo y sin modificar siempre."""
     if not render:
         print_result(text, console, render=False, rule=rule)
         return
-    if rule:
-        console.rule(style="dim")
-    styles = citation_styles(citations)
-    h1, sections = split_sections(text or "")
-    if h1:
-        console.print(PlainMarkdown(f"# {h1}"))
-    for title, body in sections:
-        console.print(
-            Panel(
-                ColorMarkdown(body, styles),
-                title=Text(title, style="bold") if title else None,
-                title_align="left",
-                border_style="dim",
-                padding=(0, 1),
+    try:
+        if rule:
+            console.rule(style="dim")
+        styles = citation_styles(citations)
+        if is_one_liner(text):
+            console.print(colorize(Text((text or "").strip()), styles))
+            return
+        h1, sections = split_sections(text or "")
+        if h1:
+            console.print(PlainMarkdown(f"# {h1}"))
+        for title, body in sections:
+            console.print(
+                Panel(
+                    ColorMarkdown(body, styles),
+                    title=Text(title, style="bold") if title else None,
+                    title_align="left",
+                    border_style="dim",
+                    padding=(0, 1),
+                )
             )
-        )
+    except Exception as exc:  # noqa: BLE001 — el dibujo nunca se lleva la respuesta
+        note_render_error("print_response", exc)
+        print_result(text, console, render=False, rule=False)
+
+
+# -- "Antes de actuar" (0.2.23): solo excepciones del verificador --------------------------------------
+
+PHRASE_CHARS = 80
+TABLE_MAX_WIDTH = 100
+NARROW_WIDTH = 60  # por debajo, etiquetas cortas de Estado y sin Frase
+_SOURCE_MIN = 12
+_PHRASE_MIN = 24  # si no queda al menos esto para la Frase, se omite
+_PAD = 2
+STYLE_WARN_BRIGHT, STYLE_BAD_BRIGHT, STYLE_INFO_BRIGHT = "bright_yellow", "bright_red", "bright_black"
+# estado → (símbolo, etiqueta larga, etiqueta corta, estilo). `ok` con línea no es excepción y no se lista.
+_EXCEPTION_TEXT = {
+    cit.STATUS_SYMBOL_MOVED: ("⚠", "símbolo lejos de la línea citada", "símbolo lejano", STYLE_WARN_BRIGHT),
+    cit.STATUS_SYMBOL_ABSENT: ("⚠", "símbolo no está en el archivo", "símbolo ausente", STYLE_WARN_BRIGHT),
+    cit.STATUS_MISSING: ("✗", "no existe", "no existe", STYLE_BAD_BRIGHT),
+    cit.STATUS_OUT_OF_RANGE: ("✗", "línea fuera de rango", "fuera de rango", STYLE_BAD_BRIGHT),
+    cit.STATUS_OUTSIDE: ("✗", "fuera de REPOS", "fuera de REPOS", STYLE_BAD_BRIGHT),
+    cit.STATUS_AMBIGUOUS: ("–", "ambigua (varios repos)", "ambigua", STYLE_INFO_BRIGHT),
+    cit.STATUS_ELIDED: ("–", "ruta elidida", "elidida", STYLE_INFO_BRIGHT),
+}
+_BULLET_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
+
+
+def _same_cite(a: tuple[str, int | None], b: tuple[str, int | None]) -> bool:
+    """Misma cita con y sin prefijo de repo: `pos/service/x.go:42` y `service/x.go:42` cuentan una vez."""
+    (pa, la), (pb, lb) = a, b
+    if la != lb:
+        return False
+    return pa == pb or pa.endswith("/" + pb) or pb.endswith("/" + pa)
+
+
+def _phrase_with(text: str, needle: str) -> str:
+    """Primera línea de la respuesta que contiene `needle`, sin marcas del verificador ni viñeta."""
+    from minka.core.orchestrator.claim_check import strip_marks
+
+    for line in (text or "").splitlines():
+        if needle in line:
+            return _BULLET_RE.sub("", strip_marks(line).strip()).strip("#").strip()
+    return ""
+
+
+def fit_source(source: str, width: int) -> str:
+    """Recorta la Fuente por el PRINCIPIO ("…ruta/archivo.go:42"): el final, con la línea, siempre se conserva."""
+    if width <= 0 or len(source) <= width:
+        return source
+    return "…" + source[-(width - 1) :] if width > 1 else "…"
+
+
+def evidence_rows(text: str, items, absences=None, narrow: bool = False) -> list[tuple[str, str, str, str]]:
+    """(estilo, fuente, estado, frase) SOLO para excepciones: citas con estado distinto de ok con línea (una por
+    `ruta:línea`, sin duplicar por prefijo de repo) y ausencias refutadas. Solo datos del verificador."""
+    rows: list[tuple[str, str, str, str]] = []
+    seen: list[tuple[str, int | None]] = []
+    for item in items or []:
+        if item.status == cit.STATUS_OK and item.line is not None:
+            continue
+        key = (item.path, item.line)
+        if any(_same_cite(key, s) for s in seen):
+            continue
+        seen.append(key)
+        if item.status == cit.STATUS_OK:  # ok sin número de línea: no se puede comprobar el símbolo
+            mark, long_label, short_label, style = "–", "sin número de línea", "sin línea", STYLE_INFO_BRIGHT
+        else:
+            mark, long_label, short_label, style = _EXCEPTION_TEXT.get(item.status, ("–", item.status, item.status, STYLE_INFO_BRIGHT))
+        source = f"{item.path}:{item.line}" if item.line is not None else item.path
+        rows.append((style, source, f"{mark} {short_label if narrow else long_label}", _phrase_with(text, source)))
+    for ab in getattr(absences, "items", None) or []:
+        if getattr(ab, "status", "") != "refutada":
+            continue
+        where = f"{ab.found_in}/…" if getattr(ab, "found_in", None) else "—"
+        label = "ausencia refutada" if narrow else "dicho como ausente, pero existe"
+        rows.append((STYLE_BAD_BRIGHT, where, f"✗ {label}", _phrase_with(text, ab.name) or f"no existe `{ab.name}`"))
+    return rows
+
+
+def evidence_table(text: str, items, absences=None, width: int | None = None, record: dict | None = None):
+    """Bloque "Antes de actuar" (solo modo render): tabla de excepciones compuesta a mano (sin negociación de
+    anchos de rich.Table), una línea "? N declaradas sin leer" si aplica y el cierre "✓ N de M citas verificadas".
+    Sin excepciones ni declaradas sin leer devuelve None (el pie ya lleva los conteos). Ancho ≤ TABLE_MAX_WIDTH;
+    la Fuente se recorta por el principio; la Frase usa todo el ancho restante y se omite si quedan < _PHRASE_MIN."""
+    from rich.console import Group
+
+    record = record or {}
+    total_w = min(int(width or TABLE_MAX_WIDTH), TABLE_MAX_WIDTH)
+    narrow = total_w < NARROW_WIDTH
+    rows = evidence_rows(text, items, absences, narrow=narrow)
+    unread = int(record.get("claims_unread") or 0)
+    if not rows and not unread:
+        return None
+    total = int(record.get("citations_total") or 0)
+    ok = int(record.get("citations_ok") or 0)
+    lines: list[Text] = [Text("Antes de actuar", style="bold")]
+    sep = " " * _PAD
+    if rows:
+        estado_w = max(len("Estado"), *(len(r[2]) for r in rows))
+        longest_source = max(len("Fuente"), *(len(r[1]) for r in rows))
+        fixed = 1 + _PAD + _PAD + estado_w  # símbolo + separaciones + Estado
+        free = max(total_w - fixed, _SOURCE_MIN)
+        # La Fuente manda: completa si cabe (si no, recortada por el principio); la Frase se queda con todo lo que
+        # sobra y solo aparece si le quedan al menos _PHRASE_MIN columnas.
+        source_w = min(longest_source, free)
+        phrase_w = free - source_w - _PAD
+        if phrase_w < _PHRASE_MIN:
+            phrase_w = 0
+        head = Text(" " + sep + "Fuente".ljust(source_w) + sep + "Estado".ljust(estado_w), style="bold")
+        if phrase_w:
+            head.append(sep + "Frase")
+        lines.append(head)
+        lines.append(Text("─" * min(total_w, 1 + _PAD + source_w + _PAD + estado_w + (_PAD + phrase_w if phrase_w else 0)), style=STYLE_INFO))
+        for style, source, status, phrase in rows:
+            line = Text(status[0], style=style)
+            line.append(sep)
+            line.append(fit_source(source, source_w).ljust(source_w), style=style)
+            line.append(sep)
+            line.append(status[2:].ljust(estado_w - 2), style=style)
+            if phrase_w:
+                shown = phrase if len(phrase) <= phrase_w else phrase[: max(phrase_w - 1, 1)] + "…"
+                line.append(sep + "  ")
+                line.append(shown, style=STYLE_INFO)
+            lines.append(line)
+    if unread:
+        head = f"? {unread} declarada{'s' if unread != 1 else ''} sin leer"
+        note = "   afirmaciones con cita a archivos que el agente no abrió"
+        line = Text(head, style=STYLE_WARN_BRIGHT)
+        if len(head) + len(note) <= total_w:  # la explicación solo si cabe en la línea
+            line.append(note, style=STYLE_INFO)
+        lines.append(line)
+    cierre = Text("✓ " if total and ok == total else "· ", style=STYLE_OK if total and ok == total else STYLE_INFO)
+    cierre.append(f"{ok} de {total} citas verificadas", style=STYLE_OK if total and ok == total else STYLE_INFO)
+    lines.append(cierre)
+    return Group(*lines)
 
 
 def footer(record: dict, profile: str | None, absences=None) -> Text:
-    """Línea de cobertura para stdout (solo modo render): agente, perfil, costo, citas, respaldo,
-    declarado sin leer (si hay) y ausencias. Las palabras van siempre; el color solo las acompaña."""
+    """Pie de una sola línea para stdout (solo modo render): agente · perfil · coste · tiempo · citas N/M ok ·
+    ausencias. Sin agente (saludos, respuestas de $0 del router): solo el coste. Las palabras van siempre; el color
+    solo las acompaña. Tokens, cache, ramas, declarado sin leer y el detalle de ausencias quedan para /detalle."""
     from minka.core import metrics
 
+    out = Text(style=STYLE_INFO)
+    if not record.get("plan"):
+        out.append(metrics.fmt_usd(record.get("cost_usd")), style="not dim")
+        return out
     total = int(record.get("citations_total") or 0)
     missing = int(record.get("citations_missing") or 0)
     ok = int(record.get("citations_ok") or 0)
-    unsupported = int(record.get("claims_unsupported") or 0)
-    unread = int(record.get("claims_unread") or 0)
     said = int(getattr(absences, "said", 0) or 0)
     refuted = int(getattr(absences, "refuted", 0) or 0)
-
-    out = Text(style=STYLE_INFO)
     out.append(metrics.agents_label(record))
     out.append(f" · perfil {profile or '?'} · ")
     out.append(metrics.fmt_usd(record.get("cost_usd")), style="not dim")
+    out.append(f" · {float(record.get('duration_s') or 0):.0f} s · ")
     cites_style = STYLE_BAD if missing else (STYLE_OK if total and ok == total else (STYLE_WARN if total else STYLE_INFO))
-    out.append(" · ")
     out.append(f"citas {ok}/{total} ok", style=cites_style)
-    out.append(" · ")
-    out.append(f"{unsupported} sin respaldo", style=STYLE_BAD if unsupported else STYLE_INFO)
-    if unread:
-        out.append(" · ")
-        out.append(f"{unread} declarado sin leer", style=STYLE_WARN)
     out.append(" · ")
     out.append(
         f"ausencias {said} dicha{'s' if said != 1 else ''}, {refuted} refutada{'s' if refuted != 1 else ''}",

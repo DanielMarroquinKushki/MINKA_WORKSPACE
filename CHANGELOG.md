@@ -1,5 +1,48 @@
 # Cambios
 
+## 0.2.23 — presentación: tabla "Evidencia", barra inferior oscura, pie de una línea y respuestas cortas sin caja (solo TTY interactivo)
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS`, `MODELS`, router,
+planner, agentes, verificador, topes, costos, ApprovalGate ni memoria; del verificador solo se LEEN `CheckResult.items`
+y `last_absences`. Sin dependencias nuevas. Todo detrás del mismo gate (`render.should_render` / `nivel2`): en plano,
+`--quiet`, `--json-out`, `MINKA_PLAIN`, `NO_COLOR` sin TTY, `MINKA_SOURCE=bridge` o sin TTY la salida es byte a byte la de
+0.2.22 y las líneas de stderr no cambian.
+
+- **"Antes de actuar"** (`render.evidence_rows` / `evidence_table`, impreso en `main._print_footer` tras la respuesta y
+  antes del pie): SOLO excepciones del verificador: citas con estado distinto de `ok` con línea (`simbolo_movido`/
+  `simbolo_ausente` ⚠ ámbar brillante; `inexistente`/`fuera_rango`/`fuera_de_repos` ✗ rojo brillante; `ambigua`/
+  `elidida`/`ok` sin línea – gris) y ausencias refutadas (✗). Las citas ok no se listan; cierra con "✓ N de M citas
+  verificadas" y, si aplica, "? N declaradas sin leer". Deduplica por `ruta:línea` ignorando el prefijo de repo. Sin
+  excepciones ni declaradas, no hay tabla. Compuesta a mano (sin `rich.Table`): ancho ≤ 100, la Fuente manda (completa
+  si cabe; si no, recortada por el principio conservando la línea), Estado completo (etiquetas cortas bajo 60
+  columnas) y la Frase se queda con el resto del ancho, omitida si quedan menos de 24 columnas. Solo lee
+  `CheckResult.items` y `last_absences`.
+- **Caída segura**: `print_response`, la tabla y la barra van en `try/except`; ante cualquier fallo se imprime con
+  el render anterior (`print_result` / pie de 0.2.22), el error queda en `render.RENDER_ERRORS` y en `logging.debug`
+  (no en pantalla) y nunca se pierde el texto.
+- **Respuestas de una línea** (saludos, confirmaciones): sin caja, solo texto con color por cita.
+- **Barra inferior**: `PromptSession(style=Style.from_dict(shell.toolbar_style()))` quita el fondo invertido
+  (`noreverse`, fondo `ansiblack`) con solo los 16 colores ANSI (`ansicyan`, `ansiyellow`, `ansimagenta`,
+  `ansibrightblack`); con `NO_COLOR`, sin color. `shell.toolbar_segments` reparte el mismo contenido de 0.2.22 en
+  segmentos tenues.
+- **Pie de una línea** (`render.footer`): `agente · perfil · coste · tiempo · citas N/M ok · ausencias`; sin
+  agente (saludos, respuestas de $0 del router) solo el coste y sin línea de ramas. En modo render, las líneas de
+  stderr de la corrida (tokens/cache, citas, contradicciones, declarado sin leer, redactado, ramas, ausencias) ya no
+  salen por stderr: quedan en `orchestrator.last_detail_lines` y las muestra `/detalle` ("Corrida"), sin llamar al
+  modelo. Fuera de render (no TTY, `--quiet`, `--json-out`, bridge) salen idénticas; se comprobó que ningún test ni el
+  bridge las parsea en modo render (los tests que las leen llaman a `_print_run_summary` sin render).
+- Tests (`tests/test_render_evidencia.py`): estados verde/ámbar/rojo/gris; frase recortada; ausencia refutada; anchos
+  100/60/40 con Estado y `:línea` siempre completos y Fuente recortada por el principio; ancho máximo 100; `NO_COLOR`
+  conserva el texto sin códigos; modo crudo byte a byte igual a `print_result`; fallo forzado del dibujo y de la
+  tabla con caída al render anterior sin perder texto; respuesta de una línea sin caja; barra con `DummyOutput`,
+  estilo `noreverse` en ANSI, pegado multilínea y Alt+Enter intactos.
+
+### Límites
+- La frase se busca por la cadena literal `ruta:línea` (o el nombre de la ausencia) en la respuesta; si el modelo la
+  escribió de otra forma, la celda queda vacía.
+- Bajo 60 columnas no hay columna Frase; entre 60 y 100 la Frase se recorta con elipsis al final.
+- Probado con `Console(force_terminal)` y pipe + `DummyOutput`, no en una terminal real.
+
 ## 0.2.22 — shell nivel 2: encabezado de arranque, barra inferior y /status en paneles (solo TTY interactivo)
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS` ni `MODELS`. Sin
