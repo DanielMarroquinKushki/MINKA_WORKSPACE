@@ -1,5 +1,40 @@
 # Cambios
 
+## 0.2.21 — `knowledge init --with-model`: narrativa del borrador generada con el modelo, con citas verificadas
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts de agentes, schemas, `AGENT_TOOLS` ni
+`MODELS`. El prompt del borrador vive en `core/knowledge/model_draft.py` y no entra en `PROMPT_NAMES`, que es lo que
+`core/baseline.py` mezcla en el hash.
+
+- **Flujo** (`main._knowledge_with_model`, `core/knowledge/model_draft.py`): el extractor determinista fija lo suyo
+  igual que hoy (python, go, node); con `--with-model` se anexa al final de `architecture.md` una
+  "Narrativa (generada con modelo)" por secciones, cada afirmación con UNA cita `alias/ruta:línea` verificada con
+  `citation_check` (sin cita válida o ruta inexistente → se descarta; ruta real con línea/símbolo que no cuadran →
+  `[revisar]`); cada sección lleva la marca "generado con modelo <modelo>". `_sources.json` registra modelo y conteos.
+  Sin stack aplicable (no es node/python/go) mensaje y exit 2 sin gasto.
+- **Seguro por defecto**: sin `--apply` solo se escribe el borrador (0600/0700); `knowledge/` solo con `--apply`.
+- **Coste**: estimado antes de llamar (caracteres/2,6 + 2.000 tokens de salida, `pricing.cost_usd`), corte si supera
+  `--max-usd` (`KNOWLEDGE_MODEL_MAX_USD`, 1,00; exit 3), `budget.BudgetState` para tope de sesión y ráfaga, y
+  confirmación con `ApprovalGate` (diff del plan: archivos y estimado); `--yes` la salta. Modelo: `KNOWLEDGE_MODEL`
+  o el de `report_agent`.
+- **Entrada**: solo `git ls-files`; fuera `.env*`, llaves y certificados, credenciales, `vendor/`, `node_modules/`,
+  binarios, archivos > `KNOWLEDGE_MODEL_MAX_FILE_BYTES` y el exceso sobre `KNOWLEDGE_MODEL_MAX_TOTAL_CHARS`; prioridad
+  a `package.json`, `tsconfig*.json`, `serverless.yml`, README y manifiestos; `security.redact` y `scan_text` sobre
+  cada archivo (un hallazgo lo excluye) y sobre la salida.
+- **Privacidad**: la llamada no escribe traza ni métricas; en `MINKA_PRIVATE=1` el recibo del gate no lista archivos.
+- `docs/SEGURIDAD.md`: nuevo apartado del flujo; corregido que `config_local.py` y `.env` nacen 0600 desde 0.2.17 y
+  añadida la fila de `memoria/pendientes` (0.2.18).
+- Tests sin red (`tests/test_knowledge_with_model.py`, modelo simulado): sin `--apply` no se toca `knowledge/`;
+  `--max-usd` aborta sin llamar; secretos y excluidos fuera de la entrada; afirmación sin cita verificable descartada
+  o `[revisar]`; 0600/0700 con umask 022; fixture Node/TS con citas ok; python y go sin `--with-model` byte a byte
+  iguales al borrador determinista; `MINKA_PRIVATE` sin traza, métricas ni archivos en el recibo.
+
+### Límites
+- El estimado usa 2,6 caracteres por token y una salida fija de 2.000 tokens: es una cota, no una factura.
+- El modelo puede omitir hechos o citar líneas que no sostienen la afirmación: la verificación mira la cita (ruta,
+  línea, símbolo), no el sentido; lo `[revisar]` exige lectura humana antes de `--apply`.
+- Probado con un cliente simulado; sin corrida real con modelo tras el cambio.
+
 ## 0.2.20 — shell: paneles por sección, color por cita y pie de cobertura (solo TTY interactivo)
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS` ni `MODELS`.

@@ -154,6 +154,12 @@ LIVE_CONTEXT_ENABLED = os.getenv("LIVE_CONTEXT_ENABLED", "true").strip().lower()
 # guardan hasta MEMORIA_MAX_PROPUESTAS afirmaciones con cita verificada en projects/<p>/memoria/pendientes/
 # (MEMORIA_KEEP_DAYS); una persona las aprueba con `minka memoria revisar`. Apagada en modo privado.
 MEMORIA_ENABLED = os.getenv("MEMORIA_ENABLED", "true").strip().lower() in ("1", "true", "yes")
+# `knowledge init --with-model` (core/knowledge/model_draft.py): tope de gasto por corrida, tamaño por archivo
+# y total de lo que se envía al modelo. El modelo es el de report_agent salvo KNOWLEDGE_MODEL.
+KNOWLEDGE_MODEL_MAX_USD = float(os.getenv("KNOWLEDGE_MODEL_MAX_USD", "1.00"))
+KNOWLEDGE_MODEL_MAX_FILE_BYTES = int(os.getenv("KNOWLEDGE_MODEL_MAX_FILE_BYTES", "60000"))
+KNOWLEDGE_MODEL_MAX_TOTAL_CHARS = int(os.getenv("KNOWLEDGE_MODEL_MAX_TOTAL_CHARS", "120000"))
+KNOWLEDGE_MODEL = os.getenv("KNOWLEDGE_MODEL", "") or None
 MEMORIA_MAX_PROPUESTAS = int(os.getenv("MEMORIA_MAX_PROPUESTAS", "5"))
 MEMORIA_KEEP_DAYS = int(os.getenv("MEMORIA_KEEP_DAYS", "30"))
 LIVE_CONTEXT_MAX_LINES = int(os.getenv("LIVE_CONTEXT_MAX_LINES", "60"))

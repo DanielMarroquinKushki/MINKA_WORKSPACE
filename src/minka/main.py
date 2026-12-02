@@ -1652,8 +1652,69 @@ def evals_quality(
         raise typer.Exit(code=3)
 
 
-knowledge_app = typer.Typer(help="Mantenimiento del knowledge del proyecto (sin LLM).")
+knowledge_app = typer.Typer(help="Mantenimiento del knowledge del proyecto (sin LLM salvo `init --with-model`).")
 app.add_typer(knowledge_app, name="knowledge")
+
+
+def _knowledge_with_model(draft, project: str, out_dir: Path, max_usd: float | None, yes: bool) -> None:
+    """`knowledge init --with-model`: entrada acotada y redactada, estimado y confirmación ANTES de llamar,
+    presupuesto de sesión/ráfaga, una llamada estructurada, verificación de citas y anexo al borrador."""
+    from minka.core import stacks
+    from minka.core.agents.base_agent import build_llm_client, resolve_model_id
+    from minka.core.knowledge import model_draft
+    from minka.core.orchestrator import budget
+    from minka.core.orchestrator.approval_gate import ApprovalGate
+    from minka.core.tools.analysis.citations import RepoIndex
+
+    profile = stacks.profile(config)
+    if profile.name not in model_draft.MODEL_SUPPORTED_STACKS:
+        console.print(f"[red]--with-model solo aplica a {', '.join(model_draft.MODEL_SUPPORTED_STACKS)}; STACK={profile.name}: sin llamada al modelo (sin gasto).[/red]")
+        raise typer.Exit(code=2)
+    ceiling = float(max_usd if max_usd is not None else getattr(config, "KNOWLEDGE_MODEL_MAX_USD", model_draft.DEFAULT_MAX_USD))
+    model = getattr(config, "KNOWLEDGE_MODEL", None) or config.MODELS.get("report_agent", getattr(config, "DEFAULT_MODEL", config.ANTHROPIC_MODEL))
+    index = RepoIndex(getattr(config, "REPOS", {}) or {})
+    inputs = model_draft.collect_inputs(config, index, profile.extensions)
+    if not inputs.files:
+        console.print("[red]--with-model: ningún archivo rastreado apto (excluidos, binarios o grandes); sin llamada al modelo (sin gasto).[/red]")
+        raise typer.Exit(code=2)
+    estimate = model_draft.estimate_usd(inputs.chars, model)
+    plan = model_draft.plan_text(inputs, model, estimate, ceiling, private=bool(getattr(config, "PRIVATE_MODE", False)))
+    if estimate is None or estimate > ceiling:
+        console.print(plan, markup=False, highlight=False)
+        console.print(f"[red]--with-model: coste estimado {'sin tarifa' if estimate is None else f'${estimate:.2f}'} supera --max-usd ${ceiling:.2f}; no se llama al modelo.[/red]")
+        raise typer.Exit(code=3)
+    state = budget.BudgetState()
+    try:
+        state.before_agent()
+        state.check_estimate(estimate, 1)
+    except budget.BudgetGate as gate:
+        line = gate.line() if callable(getattr(gate, "line", None)) else getattr(gate, "line", str(gate))
+        console.print(f"{line} · --with-model no se ejecuta (exit {budget.EXIT_CODE}).", markup=False, style="red")
+        raise typer.Exit(code=budget.EXIT_CODE)
+    if not yes:
+        approved = ApprovalGate(config).request(str(out_dir / "with_model_plan.md"), plan, f"knowledge init --with-model: coste estimado ${estimate:.2f}")
+        if not approved:
+            console.print("Sin llamada al modelo; el borrador queda determinista.", markup=False)
+            return
+    _require_llm_backend()
+    try:
+        client = build_llm_client()
+        parsed, error, usage = model_draft.call_model(client, resolve_model_id(model), inputs, project)
+    except Exception as exc:  # noqa: BLE001 — sin modelo el borrador determinista sigue valiendo
+        parsed, error, usage = None, f"{type(exc).__name__}", {}
+    cost = model_draft.cost_usd({**usage, "model": model}, model) if usage else None
+    state.after_run(cost, had_agent=True)
+    if parsed is None:
+        console.print(f"[yellow]--with-model: el modelo no devolvió un borrador válido ({error}); se escribe solo lo determinista.[/yellow]", markup=False)
+        return
+    result = model_draft.verify_lines(parsed, index, model)
+    result.usage = usage
+    model_draft.merge_into_draft(draft, result)
+    console.print(
+        f"--with-model: {len(inputs.files)} archivo(s) enviados · coste {'—' if cost is None else f'${cost:.3f}'} · "
+        f"{result.ok} afirmación(es) con cita ok, {result.review} [revisar], {result.discarded} descartada(s)",
+        markup=False, highlight=False, style="dim",
+    )
 
 
 @knowledge_app.command(
@@ -1716,6 +1777,8 @@ def knowledge_init(
     project: str = typer.Option(None, "--project", help="Proyecto (default: el activo / por cwd)."),
     apply: bool = typer.Option(False, "--apply", help="Copia el borrador a knowledge/extracted/ (pide confirmación)."),
     yes: bool = typer.Option(False, "--yes", "-y", help="Con --apply: no pregunta."),
+    with_model: bool = typer.Option(False, "--with-model", help="Añade una narrativa generada con el modelo (solo archivos rastreados, redactados; una cita verificada por afirmación)."),
+    max_usd: float = typer.Option(None, "--max-usd", help="Con --with-model: aborta si el coste estimado lo supera (default KNOWLEDGE_MODEL_MAX_USD = 1.00)."),
 ):
     import difflib
 
@@ -1728,6 +1791,8 @@ def knowledge_init(
         draft = extractor.build_draft(config, active)
     except extractor.UnsupportedStack as exc:
         console.print(f"[red]{exc}[/red]")
+        if with_model:
+            console.print("[red]--with-model solo aplica a node, python y go: sin extractor aplicable no se llama al modelo (sin gasto).[/red]")
         raise typer.Exit(code=2)
     except extractor.SecretFound as exc:
         console.print(f"[red]{exc}[/red] Revisa y excluye antes de volver a correr:")
@@ -1738,6 +1803,8 @@ def knowledge_init(
         raise typer.Exit(code=3)
 
     out_dir = Path(config.OUTPUT_DIR) / "knowledge_draft" / active
+    if with_model:
+        _knowledge_with_model(draft, active, out_dir, max_usd, yes)
     extractor.write_draft(draft, out_dir)
     console.print(draft.report, markup=False)
     console.print(f"Borrador en {out_dir} ({draft.files_scanned} archivos escaneados, 0 secretos).")
