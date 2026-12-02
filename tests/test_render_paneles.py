@@ -114,7 +114,7 @@ def test_no_color_conserva_las_palabras():
     written = console.file.getvalue()
     plain = re.sub(r"\x1b\[[0-9;]*m", "", written)
     assert "service/missing_file.go:10 ⚠ no existe" in plain and "Respuesta directa" in plain
-    assert "citas 2/4 ok · ausencias 1 dicha, 1 refutada" in plain  # 0.2.23: pie de una línea
+    assert "● architecture · breve │ $0.14 │ 0 s │ 2/4 citas │ ausencias 1 │ /detalle" in plain  # 0.2.23: pie visual
     assert not re.search(r"\x1b\[(?:[0-9;]*;)?3[1-7](?:;[0-9;]*)?m", written) and "\x1b[2m" in written
 
 
@@ -158,15 +158,18 @@ def test_footer_palabras_y_colores():
     console = _console(200)
     console.print(render.footer(RECORD, "breve", absences))
     plain, ansi = console.export_text(clear=False), console.export_text(styles=True)
-    # 0.2.23: una sola línea agente · perfil · coste · tiempo · citas · ausencias (sin respaldo y declarado van a /detalle)
-    assert plain.strip() == "architecture · perfil breve · $0.14 · 0 s · citas 2/4 ok · ausencias 1 dicha, 1 refutada"
-    assert _styled_with(ansi, RED, "citas 2/4 ok") and _styled_with(ansi, RED, "ausencias 1 dicha, 1 refutada")
+    # 0.2.23: pie visual ● agente · perfil │ coste │ tiempo │ ✓ N/M │ ausencias N │ /detalle (sin respaldo y declarado van a /detalle)
+    assert plain.strip() == "● architecture · breve │ $0.14 │ 0 s │ 2/4 citas │ ausencias 1 │ /detalle"
+    assert _styled_with(ansi, RED, "●") and _styled_with(ansi, RED, "ausencias 1")  # cita inexistente y ausencia refutada
     verde = render.footer({**RECORD, "citations_missing": 0, "citations_ok": 4, "claims_unsupported": 0, "claims_unread": 0}, "completo", None)
     console = _console(200)
     console.print(verde)
     plain, ansi = console.export_text(clear=False), console.export_text(styles=True)
-    assert plain.strip().endswith("citas 4/4 ok · ausencias 0 dichas, 0 refutadas")
-    assert _styled_with(ansi, GREEN, "citas 4/4 ok") and "declarado sin leer" not in plain and "sin respaldo" not in plain
+    assert plain.strip() == "● architecture · completo │ $0.14 │ 0 s │ ✓ 4/4 │ /detalle"
+    assert _styled_with(ansi, GREEN, "●") and _styled_with(ansi, GREEN, "✓ 4/4") and "declarado sin leer" not in plain
+    console = _console(200)
+    console.print(render.footer_text(RECORD, "breve", absences))  # la caída conserva el pie de texto de 0.2.22
+    assert console.export_text(clear=False).strip() == "architecture · perfil breve · $0.14 · 0 s · citas 2/4 ok · 1 afirmación de 'no existe'; 1 contradicha por la búsqueda"
 
 
 def test_print_footer_solo_en_modo_render_y_con_registro():
@@ -178,8 +181,8 @@ def test_print_footer_solo_en_modo_render_y_con_registro():
     with minka_main.console.capture() as cap:
         minka_main._print_footer(orch, shown=True)
     out = cap.get()
-    assert "architecture · perfil breve · $0.14 · 0 s · citas 2/4 ok" in out  # pie de una línea
-    assert "Antes de actuar" in out and "? 2 declaradas sin leer" in out  # bloque de excepciones (sin items: solo declaradas)
+    assert "● architecture · breve │ $0.14 │ 0 s │ 2/4 citas │ /detalle" in out  # pie visual, sin barra sin gasto de sesión
+    assert "Antes de actuar" in out and "? 2 afirmaciones citan archivos que no abrí" in out  # bloque de excepciones (sin items: solo declaradas)
 
 
 # ---------------------------------------------------------------------------

@@ -401,6 +401,29 @@ def _print_status_nivel2(turns: int, session_usd: float = 0.0, branches: str = "
         console.print(panel)
 
 
+AYUDA_FALLBACK = "/ayuda no disponible ahora; prueba /status."
+
+
+def _print_ayuda(orchestrator) -> None:
+    """/ayuda: guía contextual a coste cero (core/ayuda.py). Sin modelo, sin router; si el dibujo falla, una línea
+    fija y el error en render.RENDER_ERRORS."""
+    from rich.text import Text
+
+    from minka.core import ayuda
+
+    try:
+        project = getattr(config, "ACTIVE_PROJECT", None)
+        branches = orchestrator.refresh_branches() if hasattr(orchestrator, "refresh_branches") else None
+        live = orchestrator.live_context() if hasattr(orchestrator, "live_context") else None
+        lines = ayuda.build(config, project, branches, live)
+        console.print(Text(ayuda.TITLE, style="bold"))
+        for line in lines:
+            console.print(Text(line, style="dim" if line.startswith(("También:", "Última sesión")) else ""))
+    except Exception as exc:  # noqa: BLE001 — la ayuda es adicional
+        render.note_render_error("ayuda", exc)
+        console.print(AYUDA_FALLBACK, markup=False, highlight=False)
+
+
 def _print_header_nivel2() -> None:
     """Encabezado de arranque del REPL (nivel 2): marca, frase y panel. Sin red ni modelo."""
     from minka._app import version_text
@@ -687,9 +710,9 @@ def blame_text(arg: str) -> str:
 
 
 def _print_footer(orchestrator, shown: bool, text: str = "") -> None:
-    """Tabla "Evidencia" y bloque "Antes de actuar" (problemas + UNA línea resumen) en stdout, solo en modo render
-    (TTY interactivo) y tras `_check_absences`. Si el dibujo nuevo falla, queda el pie de una línea de 0.2.22. La
-    línea de stderr no cambia; el texto del modelo tampoco."""
+    """Tabla "Antes de actuar" y pie visual de una línea (`render.footer`) en stdout, solo en modo render (TTY
+    interactivo) y tras `_check_absences`. Si el dibujo nuevo falla, queda el pie de texto de 0.2.22
+    (`render.footer_text`). La línea de stderr no cambia; el texto del modelo tampoco."""
     record = getattr(orchestrator, "last_run_record", None)
     if not shown or not record:
         return
@@ -702,10 +725,26 @@ def _print_footer(orchestrator, shown: bool, text: str = "") -> None:
                 console.print(table)
         except Exception as exc:  # noqa: BLE001 — la tabla es adicional
             render.note_render_error("evidence_table", exc)
+    profile = getattr(orchestrator, "last_profile", None)
     try:
-        console.print(render.footer(record, getattr(orchestrator, "last_profile", None), absences))
-    except Exception as exc:  # noqa: BLE001 — sin pie antes que sin respuesta
+        console.print(
+            render.footer(
+                record,
+                profile,
+                absences,
+                items=items,
+                session_usd=getattr(orchestrator, "session_usd", None),
+                ceiling=budget.session_max_usd(),
+                width=console.width,
+            )
+        )
+        console.print()  # una línea en blanco entre el pie y el siguiente prompt
+    except Exception as exc:  # noqa: BLE001 — el pie visual es adicional: cae al pie de texto de 0.2.22
         render.note_render_error("footer", exc)
+        try:
+            console.print(render.footer_text(record, profile, absences))
+        except Exception as exc2:  # noqa: BLE001 — sin pie antes que sin respuesta
+            render.note_render_error("footer_text", exc2)
 
 
 def _print_run_summary(orchestrator, quiet: bool, shown: bool = False) -> None:
@@ -1139,7 +1178,7 @@ def main(
             )
         keys = " Enter envía; Alt+Enter, salto de línea." if reader.tty else ""
         console.print(
-            f"[dim]Escribe tu pedido en español.{keys} Comandos: /status, /clear, /detalle, /blame, /bien, /mal, salir.[/dim]\n"
+            f"[dim]Escribe tu pedido en español.{keys} Comandos: /ayuda, /status, /clear, /detalle, /blame, /bien, /mal, salir.[/dim]\n"
         )
         try:
             while True:
@@ -1176,9 +1215,12 @@ def main(
                 if low == "/blame" or low.startswith("/blame "):
                     console.print(blame_text(user_input[6:].strip()), markup=False, highlight=False, soft_wrap=True)
                     continue
+                if low == "/ayuda":
+                    _print_ayuda(orchestrator)
+                    continue
                 if low.startswith("/"):
                     console.print(
-                        "[yellow]Comando desconocido. Disponibles: /status, /clear, /detalle, /blame, /bien, /mal, salir.[/yellow]"
+                        "[yellow]Comando desconocido. Disponibles: /ayuda, /status, /clear, /detalle, /blame, /bien, /mal, salir.[/yellow]"
                     )
                     continue
                 if is_shell_command(user_input, getattr(config, "REPOS", {}) or {}):

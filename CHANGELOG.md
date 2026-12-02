@@ -1,5 +1,85 @@
 # Cambios
 
+## 0.2.25 — redactar al imprimir y /ayuda contextual
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS`, `MODELS`,
+planner, agentes, verificador, topes, costos, ApprovalGate ni memoria; del router solo cambia el texto enlatado del
+saludo ambiguo. Sin dependencias nuevas. Salida cruda, stderr y bridge idénticos; `/ayuda` solo existe en el REPL.
+
+- **Redactar al imprimir** (`security.redact_for_screen`): `security.redact` (sin cambios: lo que viaja al modelo es
+  el mismo) más patrones SOLO de pantalla con etiqueta `[REDACTED:TIPO]`: ARN (`arn:aws:…`), KCV (tras "KCV" o
+  "check_digits"), serial de datáfono (13 alfanuméricos mayúsculas con letras y dígitos), BIN (tras "BIN" o 6–8
+  dígitos entre backticks que empiecen por 3/4/5) y trace (tras "trace", "systemTrace" o "f11"). Rutas de impresión
+  de contexto vivo y session_log encontradas: una, la respuesta a "¿en qué quedamos?" (`LiveContext.reply`, ahora
+  redactada); `doctor` solo muestra rutas y estado, no contenido; el bloque que viaja al agente ya pasaba por
+  `_redact_input`. Con `MINKA_PRIVATE=1`, `load_live_context` deja de leer `knowledge/team/session_log.md` (queda solo
+  el active-context), igual que el indexador.
+- **`/ayuda`** (`core/ayuda.py`, `main._print_ayuda`): coste cero, sin modelo y sin tocar el router. Con
+  `knowledge/extracted/*.md` presente: repos@rama (`RepoBranches`), fecha de la última sesión registrada, la sección
+  "Próximo paso" del contexto vivo (máximo 8 líneas, redactada) y 3 preguntas sugeridas por plantilla sobre datos
+  reales (ticket del active-context, primer repo@rama y primer `##` de `architecture.md`). Sin knowledge: dos líneas
+  sobre qué es minka y `minka knowledge init --project <p>`. Nunca imprime un archivo completo. `/ayuda` en la línea
+  de comandos del arranque y en el mensaje de comando desconocido; si el dibujo falla, una línea fija y el error en
+  `render.RENDER_ERRORS`.
+- **Saludo ambiguo**: `router.ASK_AMBIGUOUS` termina en ", o escribe /ayuda"; la lógica de enrutado no cambia.
+- Tests (`tests/test_ayuda_redaccion.py`, datos sintéticos): redacción de KCV, ARN, serial, BIN y trace y lo que NO se
+  toca (rutas, ADR, fechas, versiones); `LiveContext.reply` redactado; `MINKA_PRIVATE=1` sin session_log; `/ayuda` con
+  y sin knowledge, sin llamar al modelo, mismo texto con y sin color, fallo forzado con caída a la línea fija;
+  `/ayuda` en el arranque y en el guard.
+
+### Límites
+
+- Los patrones de pantalla son heurísticos: un identificador de 13 caracteres alfanuméricos en mayúsculas que no sea
+  un serial también se tapa, y un KCV sin la palabra "KCV" delante no. Solo afectan a lo que se imprime.
+- `/ayuda` deriva las preguntas de plantillas; si el active-context no trae ticket ni "Próximo paso", caen a
+  formas genéricas sobre el proyecto.
+
+## 0.2.24 — presentación: pie de una línea visual (solo TTY interactivo) (sin etiqueta propia: se publica dentro de 0.2.25)
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS`, `MODELS`, router,
+planner, agentes, verificador, topes, costos, ApprovalGate ni memoria; del verificador solo se LEEN `last_citation_items`
+y `last_absences`, y del freno de gasto `session_usd` y `SESSION_MAX_USD`. Sin dependencias nuevas. Todo detrás del
+mismo gate (`render.should_render` / `nivel2`): en plano, `--quiet`, `--json-out`, `MINKA_PLAIN`, `MINKA_SOURCE=bridge`
+o sin TTY la salida es byte a byte la de 0.2.23 y las líneas de stderr no cambian. `/detalle` sigue mostrando la
+sección "Corrida" completa.
+
+- **Pie de una línea visual** (`render.footer`): `● agente · perfil │ $coste ▰▱▱▱▱▱▱▱▱▱ │ N s │ ✓ N/M │ /detalle`.
+  El punto (`render.footer_dot`) es verde con todas las citas ok y nada declarado sin leer; ámbar con algo declarado
+  sin leer, símbolo lejano/ausente o cita ambigua; rojo con cita inexistente/fuera de rango/fuera de REPOS o ausencia
+  refutada; gris sin citas. Con `NO_COLOR` el punto lleva su palabra (`ok`, `aviso`, `error`, `sin citas`) y la barra
+  sigue siendo texto. La barra (`render.cost_bar`) son 10 celdas del gasto de la sesión sobre `SESSION_MAX_USD`
+  (`ceil`, al menos una llena si hay gasto, todas al alcanzar el tope; sin tope no hay barra). `ausencias N` solo con
+  N > 0 (rojo si alguna fue refutada); sin respaldo, declarado sin leer, tokens, cache y ramas siguen en `/detalle`.
+  Sin agente (saludos, respuestas de $0 del router) solo el coste. Si la línea no cabe en el ancho de la consola cae
+  primero la barra y luego los segundos; `✓ N/M` y `/detalle` van siempre. Solo los 16 colores ANSI. El pie de texto
+  de 0.2.23 queda como `render.footer_text` y es la caída: `main._print_footer` dibuja el visual en `try/except` y,
+  si falla, imprime el de texto y anota el fallo en `render.RENDER_ERRORS` (nunca en pantalla).
+- **Pulido del pie y del bloque "Antes de actuar"**: la fila `⚠ N sin respaldo` con los valores que claim_check marcó
+  en el texto (`render.unsupported_values` lee la marca cerrada `⚠ sin respaldo: …` en sus tres formas; el conteo es
+  `claims_unsupported` del registro; los tokens de `ClaimResult.unsupported_tokens` no llegan al registro, así que sin
+  marcas en el texto la fila va sin valores) y el punto del pie al menos ámbar; se quita la línea "N de M citas
+  verificadas" del bloque (el pie ya lleva el conteo); en el pie `✓ N/M` solo con N == M y `N/M citas` sin check si
+  no; con 1 o 2 excepciones, lista compacta sin encabezado ni regla y la tabla con encabezado solo desde 3 filas; una
+  línea en blanco entre el pie y el siguiente prompt (solo en render).
+- **Lenguaje claro en "Antes de actuar"** (misma lógica, solo texto): "no encontré ese nombre en el archivo" /
+  "nombre no encontrado" (antes símbolo ausente), "ese nombre está en el archivo, pero lejos de esa línea" / "nombre
+  lejos de la línea" (antes símbolo lejano), "? N afirmaciones citan archivos que no abrí" (antes "N declaradas sin
+  leer", ya sin la nota explicativa) y, en el pie de texto de caída, "N afirmaciones de 'no existe'; M contradichas
+  por la búsqueda" (antes "ausencias N dichas, M refutadas"). Las marcas del verificador dentro de la respuesta no
+  cambian (son del verificador, no de la presentación).
+- Tests (`tests/test_render_pie.py`): los cuatro colores del punto por contadores del registro, por `CitationItem`
+  rotos/ambiguos y por ausencia refutada; barra a 0 / 3 % / 50 % / 100 % y sobre el tope; sin tope sin barra;
+  `ausencias` solo si > 0; saludo; anchos 100/60/40; `NO_COLOR` legible y sin códigos; modo crudo byte a byte y nada
+  fuera de render; `_print_footer` con gasto de sesión y tope; fallo forzado con caída al pie de texto. Los tests de
+  0.2.23 que leían el pie de texto (`test_render_evidencia.py`, `test_render_paneles.py`) pasan al formato visual.
+
+### Límites
+
+- El estado del punto sale de contadores y de los `CitationItem` de la corrida; una cita que el verificador no
+  clasifica queda gris, no ámbar. La barra mide el gasto acumulado de la sesión, no el de la corrida (ese es el `$`).
+- Por debajo de ~49 columnas el pie mínimo (`● agente · perfil │ $coste │ ✓ N/M │ /detalle`) ya no suelta más
+  piezas y la terminal lo parte.
+
 ## 0.2.23 — presentación: tabla "Evidencia", barra inferior oscura, pie de una línea y respuestas cortas sin caja (solo TTY interactivo)
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS`, `MODELS`, router,

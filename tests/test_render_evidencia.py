@@ -59,15 +59,16 @@ def test_caso_fijo_solo_excepciones_declaradas_sin_leer_y_cierre():
     rows = render.evidence_rows(TEXT, ITEMS, ABSENCES)
     assert len(rows) == 1  # las 14 ok no se listan; la ausencia no evaluable tampoco
     style, source, status, phrase = rows[0]
-    assert (style, source, status) == (render.STYLE_WARN_BRIGHT, "builder/dynamo/transaction_dispatcher.go:94", "⚠ símbolo no está en el archivo")
+    assert (style, source, status) == (render.STYLE_WARN_BRIGHT, "builder/dynamo/transaction_dispatcher.go:94", "⚠ no encontré ese nombre en el archivo")
     assert phrase.startswith("El despachador escribe en `TransactionDispatcher`") and "⚠" not in phrase
     plain, ansi = _plain(100)
     lines = [ln.rstrip() for ln in plain.splitlines()]
-    assert lines[0] == "Antes de actuar" and lines[1].startswith("   Fuente") and "Frase" not in lines[1]  # ruta larga: no queda sitio digno
-    assert any(ln.startswith("⚠  builder/dynamo/transaction_dispatcher.go:94  símbolo no está en el archivo") for ln in lines)
-    assert any(ln.startswith("? 2 declaradas sin leer") for ln in lines) and lines[-1] == "· 14 de 15 citas verificadas"
+    # una sola excepción: lista compacta, sin encabezado de columnas, sin regla y sin línea de cierre
+    assert lines[0] == "Antes de actuar" and lines[1].startswith("⚠  builder/dynamo/transaction_dispatcher.go:94  no encontré ese nombre en el archivo")
+    assert "Fuente" not in plain and "─" not in plain and "citas verificadas" not in plain
+    assert lines[-1] == "? 2 afirmaciones citan archivos que no abrí"
     assert "pos/service/dispatch_1.go" not in plain and max(len(ln) for ln in lines) <= 100
-    assert _styled_with(ansi, BRIGHT_YELLOW, "⚠") and _styled_with(ansi, BRIGHT_YELLOW, "? 2 declaradas sin leer")
+    assert _styled_with(ansi, BRIGHT_YELLOW, "⚠") and _styled_with(ansi, BRIGHT_YELLOW, "? 2 afirmaciones citan archivos que no abrí")
 
 
 def test_duplicados_por_prefijo_de_repo_y_colores_rojo_gris():
@@ -90,7 +91,7 @@ def test_todo_ok_sin_tabla_y_sin_declaradas():
     assert render.evidence_table("", [], None, width=100, record={}) is None
     # solo declaradas sin leer: bloque con la línea "?" y el cierre, sin filas
     plain, _ = _plain(100, items=items, record={**record, "claims_unread": 1})
-    assert "? 1 declarada sin leer" in plain and "Fuente" not in plain and "✓ 2 de 2 citas verificadas" in plain
+    assert "? 1 afirmación cita archivos que no abrí" in plain and "Fuente" not in plain and "citas verificadas" not in plain
 
 
 @pytest.mark.parametrize("width", [100, 60, 40])
@@ -98,17 +99,18 @@ def test_anchos_100_60_40_sin_partir_estado_ni_linea(width):
     plain, _ = _plain(width, absences=REFUTED, record={**RECORD, "citations_total": 15, "citations_ok": 14})
     lines = plain.splitlines()
     assert max(len(ln.rstrip()) for ln in lines) <= width
-    assert ":94" in plain and "ausente" in plain and "refutada" in plain or "existe" in plain
+    assert ":94" in plain and "nombre" in plain and "refutada" in plain or "existe" in plain
     assert "Frase" not in plain  # la Fuente manda y a esta ruta no le sobran 24 columnas para la frase
     if width < 100:
         assert "…" in plain  # Fuente recortada por el principio
     if width == 40:
-        assert "símbolo ausente" in plain  # etiqueta corta
+        assert "nombre no encontrado" in plain  # etiqueta corta
     # con rutas cortas la Frase sí entra y usa el resto del ancho
     corto = [CitationItem("a.go", 9, cit.STATUS_MISSING)]
     plain_corto, _ = _plain(width, text="Una cita rota en a.go:9 que explica el flujo.", items=corto, absences=None,
                             record={**RECORD, "citations_total": 1, "citations_ok": 0, "claims_unread": 0})
-    assert ("Frase" in plain_corto) is (width >= 60) and ("Una cita rota en a.go:9" in plain_corto) is (width >= 60)
+    assert "Frase" not in plain_corto  # una fila: lista compacta, sin encabezado de columnas
+    assert ("Una cita rota en a.go:9" in plain_corto) is (width >= 60)
 
 
 def test_no_color_conserva_el_texto(monkeypatch):
@@ -116,17 +118,22 @@ def test_no_color_conserva_el_texto(monkeypatch):
     console = _console(100, color=False)
     console.print(render.evidence_table(TEXT, ITEMS, ABSENCES, width=100, record=RECORD))
     plain = console.export_text(clear=False)
-    for token in ("Antes de actuar", "builder/dynamo/transaction_dispatcher.go:94", "⚠", "símbolo no está en el archivo", "? 2 declaradas sin leer", "14 de 15 citas verificadas"):
+    for token in ("Antes de actuar", "builder/dynamo/transaction_dispatcher.go:94", "⚠", "no encontré ese nombre en el archivo", "? 2 afirmaciones citan archivos que no abrí"):
         assert token in plain, token
     assert "\x1b[3" not in console.file.getvalue() and "\x1b[9" not in console.file.getvalue()
 
 
 def test_pie_una_linea_y_pie_minimo_para_saludos():
     console = _console(200)
-    console.print(render.footer(RECORD, "completo", ABSENCES))
+    console.print(render.footer_text(RECORD, "completo", ABSENCES))
     plain, ansi = console.export_text(clear=False), console.export_text(styles=True)
-    assert plain.strip() == "architecture · perfil completo · $0.66 · 56 s · citas 14/15 ok · ausencias 1 dicha, 0 refutadas"
+    assert plain.strip() == "architecture · perfil completo · $0.66 · 56 s · citas 14/15 ok · 1 afirmación de 'no existe'; 0 contradichas por la búsqueda"
     assert "sin respaldo" not in plain and "declarado" not in plain and _styled_with(ansi, "33", "citas 14/15 ok")
+    console = _console(200)
+    console.print(render.footer(RECORD, "completo", ABSENCES, items=ITEMS, session_usd=0.66, ceiling=5.0, width=200))
+    plain, ansi = console.export_text(clear=False), console.export_text(styles=True)
+    assert plain.strip() == "● architecture · completo │ $0.66 ▰▰▱▱▱▱▱▱▱▱ │ 56 s │ 14/15 citas │ ausencias 1 │ /detalle"
+    assert _styled_with(ansi, "33", "●")  # ámbar: 2 declaradas sin leer y un símbolo ausente
     saludo = {"plan": [], "router": "small_talk", "cost_usd": 0.0, "duration_s": 0.01}
     console = _console(200)
     console.print(render.footer(saludo, None, None))
@@ -174,12 +181,14 @@ def test_fallo_forzado_cae_al_render_anterior_sin_perder_texto(monkeypatch):
     with minka_main.console.capture() as cap:
         minka_main._print_footer(orch, shown=True, text=TEXT)
     out = cap.get()
-    assert "citas 14/15 ok" in out and "Antes de actuar" not in out and "ValueError" not in out
+    assert "14/15 citas" in out and "Antes de actuar" not in out and "ValueError" not in out
     assert render.RENDER_ERRORS[-1] == "evidence_table: ValueError"
     monkeypatch.setattr(render, "footer", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("pie")))
     with minka_main.console.capture() as cap:
         minka_main._print_footer(orch, shown=True, text=TEXT)
-    assert "RuntimeError" not in cap.get() and render.RENDER_ERRORS[-1] == "footer: RuntimeError"
+    out = cap.get()  # cae al pie de texto de 0.2.22
+    assert "RuntimeError" not in out and "citas 14/15 ok" in out and "●" not in out
+    assert render.RENDER_ERRORS[-1] == "footer: RuntimeError"
 
 
 def test_respuesta_de_una_linea_sin_caja_y_barra_sin_color_con_no_color(monkeypatch):

@@ -137,6 +137,42 @@ def redact(text: str, enabled: bool | None = None) -> tuple[str, Counter]:
     return out, counts
 
 
+# Solo para PANTALLA (0.2.25): identificadores operativos que no son secretos de alta confianza y por eso no entran
+# en `redact` (lo que viaja al modelo no cambia), pero que no deberían verse en una terminal compartida: ARN de
+# llaves, KCV, seriales de datáfono, BIN y traces. Los patrones con etiqueta conservan la etiqueta y tapan el valor.
+_ARN_RE = re.compile(r"\barn:aws:[A-Za-z0-9-]+:[a-z0-9-]*:\d{0,12}:[^\s\"'`)\]]+")
+_KCV_RE = re.compile(r"(?i)\b(kcv|check_digits|checkdigits)\b([^\w\n]{0,4})([0-9A-F]{6})\b")
+_SERIAL_RE = re.compile(r"\b(?=[A-Z0-9]{13}\b)(?=(?:[A-Z0-9]*\d){3})(?=(?:[A-Z0-9]*[A-Z]){3})[A-Z0-9]{13}\b")
+_BIN_LABEL_RE = re.compile(r"(?i)\b(bin(?:es)?)\b([^\d\n]{0,12})(\d{6,8})\b")
+_BIN_TICK_RE = re.compile(r"`([345]\d{5,7})`")
+_TRACE_RE = re.compile(r"(?i)\b(trace|systemtrace|system_trace|f11)\b([^\w\n]{0,4})(\d{5,8})\b")
+
+
+def redact_for_screen(text: str) -> tuple[str, Counter]:
+    """`redact` más los patrones de pantalla. Para todo texto de contexto vivo, session_log o /ayuda que se imprima."""
+    out, counts = redact(text)
+    if not out:
+        return out, counts
+
+    def _labeled(kind: str):
+        def sub(m: re.Match) -> str:
+            counts[kind] += 1
+            return f"{m.group(1)}{m.group(2)}[REDACTED:{kind}]"
+
+        return sub
+
+    out, n = _ARN_RE.subn("[REDACTED:ARN]", out)
+    counts["ARN"] += n
+    out = _KCV_RE.sub(_labeled("KCV"), out)
+    out = _TRACE_RE.sub(_labeled("TRACE"), out)
+    out = _BIN_LABEL_RE.sub(_labeled("BIN"), out)
+    out, n = _BIN_TICK_RE.subn("`[REDACTED:BIN]`", out)
+    counts["BIN"] += n
+    out, n = _SERIAL_RE.subn("[REDACTED:SERIAL]", out)
+    counts["SERIAL"] += n
+    return out, Counter({k: v for k, v in counts.items() if v})
+
+
 def drain_stats() -> dict:
     """Contadores acumulados desde la última llamada: {"excluded": n, "redacted": {tipo: n}}."""
     out = {"excluded": int(_stats.get("excluded", 0)), "redacted": dict(_redactions)}

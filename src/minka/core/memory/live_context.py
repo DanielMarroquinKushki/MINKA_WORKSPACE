@@ -56,9 +56,12 @@ class LiveContext:
         """Respuesta de costo cero para "¿en qué quedamos?"."""
         if not self.text:
             return "No hay contexto vivo del proyecto (active-context vacío o ausente)."
+        from minka.core import security
+
         age = self.age_days(now)
         when = self.modified.astimezone().strftime("%Y-%m-%d %H:%M") if self.modified else "desconocida"
-        lines = [self.text, "", f"_Última modificación del contexto: {when}_"]
+        # Lo que sale a pantalla se redacta (0.2.25); el bloque que viaja al modelo ya pasa por `_redact_input`.
+        lines = [security.redact_for_screen(self.text)[0], "", f"_Última modificación del contexto: {when}_"]
         if age is not None and age > stale_days:
             lines.append(f"⚠ El contexto tiene {age} días; puede estar desactualizado.")
         return "\n".join(lines)
@@ -128,8 +131,9 @@ def load_live_context(config, project: str | None) -> LiveContext | None:
         sources.append(str(active))
         modified = datetime.fromtimestamp(active.stat().st_mtime, tz=timezone.utc)
 
+    # MINKA_PRIVATE=1: knowledge/team/ no se lee (como en el indexador); queda solo el active-context.
     session_log = Path(config.PROJECTS_DIR) / project / "knowledge" / "team" / "session_log.md"
-    entry = last_real_entry(session_log)
+    entry = "" if getattr(config, "PRIVATE_MODE", False) else last_real_entry(session_log)
     if entry:
         parts.append(f"Última sesión registrada:\n{entry}")
         sources.append(str(session_log))

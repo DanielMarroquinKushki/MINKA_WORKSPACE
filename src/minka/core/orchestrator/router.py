@@ -133,7 +133,7 @@ LOCAL_RULES = (
 
 ASK_AMBIGUOUS = (
     "Tu pedido es ambiguo. Dime qué quieres (analizar, revisar un diff, depurar un fallo, "
-    "implementar un cambio o un reporte) y sobre qué código (ruta, archivo, función o repo)."
+    "implementar un cambio o un reporte) y sobre qué código (ruta, archivo, función o repo), o escribe /ayuda."
 )
 ASK_NO_PLAN = (
     "No identifiqué una tarea en tu pedido. Dime qué quieres (analizar, revisar un diff, "

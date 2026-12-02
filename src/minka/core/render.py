@@ -26,6 +26,7 @@ daltonismo), y `footer` arma la línea de cobertura para stdout. En modo crudo d
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 import sys
@@ -262,11 +263,12 @@ NARROW_WIDTH = 60  # por debajo, etiquetas cortas de Estado y sin Frase
 _SOURCE_MIN = 12
 _PHRASE_MIN = 24  # si no queda al menos esto para la Frase, se omite
 _PAD = 2
+COMPACT_MAX_ROWS = 2  # hasta aquí, lista compacta sin encabezado ni regla
 STYLE_WARN_BRIGHT, STYLE_BAD_BRIGHT, STYLE_INFO_BRIGHT = "bright_yellow", "bright_red", "bright_black"
 # estado → (símbolo, etiqueta larga, etiqueta corta, estilo). `ok` con línea no es excepción y no se lista.
 _EXCEPTION_TEXT = {
-    cit.STATUS_SYMBOL_MOVED: ("⚠", "símbolo lejos de la línea citada", "símbolo lejano", STYLE_WARN_BRIGHT),
-    cit.STATUS_SYMBOL_ABSENT: ("⚠", "símbolo no está en el archivo", "símbolo ausente", STYLE_WARN_BRIGHT),
+    cit.STATUS_SYMBOL_MOVED: ("⚠", "ese nombre está en el archivo, pero lejos de esa línea", "nombre lejos de la línea", STYLE_WARN_BRIGHT),
+    cit.STATUS_SYMBOL_ABSENT: ("⚠", "no encontré ese nombre en el archivo", "nombre no encontrado", STYLE_WARN_BRIGHT),
     cit.STATUS_MISSING: ("✗", "no existe", "no existe", STYLE_BAD_BRIGHT),
     cit.STATUS_OUT_OF_RANGE: ("✗", "línea fuera de rango", "fuera de rango", STYLE_BAD_BRIGHT),
     cit.STATUS_OUTSIDE: ("✗", "fuera de REPOS", "fuera de REPOS", STYLE_BAD_BRIGHT),
@@ -301,9 +303,29 @@ def fit_source(source: str, width: int) -> str:
     return "…" + source[-(width - 1) :] if width > 1 else "…"
 
 
-def evidence_rows(text: str, items, absences=None, narrow: bool = False) -> list[tuple[str, str, str, str]]:
+_UNSUPPORTED_RE = re.compile(r"⚠ sin respaldo: ([^\n]*?)(?= ⚠ |$)", re.MULTILINE)
+_UNSUPPORTED_BLOCK_RE = re.compile(r"^\d+ de \d+ identificadores .*\((.*)\)$")
+
+
+def unsupported_values(text: str) -> list[str]:
+    """Valores que claim_check marcó `⚠ sin respaldo: a, b` en el texto (lista al final de la línea, o la forma de
+    bloque "N de M identificadores … (a, b)"), en orden y sin repetir. Solo se lee la marca cerrada del verificador;
+    los tokens de `ClaimResult.unsupported_tokens` no llegan al registro de la corrida (solo el conteo)."""
+    values: list[str] = []
+    for found in _UNSUPPORTED_RE.findall(text or ""):
+        block = _UNSUPPORTED_BLOCK_RE.match(found.strip())
+        raw = block.group(1) if block else found
+        for token in raw.split(","):
+            token = token.strip().strip("`")
+            if token and token != "…" and token not in values:
+                values.append(token)
+    return values
+
+
+def evidence_rows(text: str, items, absences=None, narrow: bool = False, unsupported: int = 0) -> list[tuple[str, str, str, str]]:
     """(estilo, fuente, estado, frase) SOLO para excepciones: citas con estado distinto de ok con línea (una por
-    `ruta:línea`, sin duplicar por prefijo de repo) y ausencias refutadas. Solo datos del verificador."""
+    `ruta:línea`, sin duplicar por prefijo de repo), ausencias refutadas y afirmaciones sin respaldo (`unsupported`
+    = `claims_unsupported` del registro; los valores salen de las marcas del texto). Solo datos del verificador."""
     rows: list[tuple[str, str, str, str]] = []
     seen: list[tuple[str, int | None]] = []
     for item in items or []:
@@ -325,30 +347,33 @@ def evidence_rows(text: str, items, absences=None, narrow: bool = False) -> list
         where = f"{ab.found_in}/…" if getattr(ab, "found_in", None) else "—"
         label = "ausencia refutada" if narrow else "dicho como ausente, pero existe"
         rows.append((STYLE_BAD_BRIGHT, where, f"✗ {label}", _phrase_with(text, ab.name) or f"no existe `{ab.name}`"))
+    if unsupported:
+        values = ", ".join(unsupported_values(text))
+        rows.append((STYLE_WARN_BRIGHT, "—", f"⚠ {unsupported} sin respaldo", values))
     return rows
 
 
 def evidence_table(text: str, items, absences=None, width: int | None = None, record: dict | None = None):
-    """Bloque "Antes de actuar" (solo modo render): tabla de excepciones compuesta a mano (sin negociación de
-    anchos de rich.Table), una línea "? N declaradas sin leer" si aplica y el cierre "✓ N de M citas verificadas".
-    Sin excepciones ni declaradas sin leer devuelve None (el pie ya lleva los conteos). Ancho ≤ TABLE_MAX_WIDTH;
-    la Fuente se recorta por el principio; la Frase usa todo el ancho restante y se omite si quedan < _PHRASE_MIN."""
+    """Bloque "Antes de actuar" (solo modo render): excepciones del verificador compuestas a mano (sin negociación de
+    anchos de rich.Table) y una línea "? N declaradas sin leer" si aplica. Con 1 o 2 filas, lista compacta sin
+    encabezado ni regla; la tabla con encabezado solo desde COMPACT_MAX_ROWS + 1 filas. Sin excepciones ni declaradas
+    sin leer devuelve None (el pie lleva el conteo de citas). Ancho ≤ TABLE_MAX_WIDTH; la Fuente se recorta por el
+    principio; la Frase usa todo el ancho restante y se omite si quedan < _PHRASE_MIN."""
     from rich.console import Group
 
     record = record or {}
     total_w = min(int(width or TABLE_MAX_WIDTH), TABLE_MAX_WIDTH)
     narrow = total_w < NARROW_WIDTH
-    rows = evidence_rows(text, items, absences, narrow=narrow)
+    rows = evidence_rows(text, items, absences, narrow=narrow, unsupported=int(record.get("claims_unsupported") or 0))
     unread = int(record.get("claims_unread") or 0)
     if not rows and not unread:
         return None
-    total = int(record.get("citations_total") or 0)
-    ok = int(record.get("citations_ok") or 0)
     lines: list[Text] = [Text("Antes de actuar", style="bold")]
     sep = " " * _PAD
     if rows:
-        estado_w = max(len("Estado"), *(len(r[2]) for r in rows))
-        longest_source = max(len("Fuente"), *(len(r[1]) for r in rows))
+        compact = len(rows) <= COMPACT_MAX_ROWS  # sin encabezado: las columnas no se ensanchan por "Fuente"/"Estado"
+        estado_w = max(0 if compact else len("Estado"), *(len(r[2]) for r in rows))
+        longest_source = max(0 if compact else len("Fuente"), *(len(r[1]) for r in rows))
         fixed = 1 + _PAD + _PAD + estado_w  # símbolo + separaciones + Estado
         free = max(total_w - fixed, _SOURCE_MIN)
         # La Fuente manda: completa si cabe (si no, recortada por el principio); la Frase se queda con todo lo que
@@ -357,11 +382,12 @@ def evidence_table(text: str, items, absences=None, width: int | None = None, re
         phrase_w = free - source_w - _PAD
         if phrase_w < _PHRASE_MIN:
             phrase_w = 0
-        head = Text(" " + sep + "Fuente".ljust(source_w) + sep + "Estado".ljust(estado_w), style="bold")
-        if phrase_w:
-            head.append(sep + "Frase")
-        lines.append(head)
-        lines.append(Text("─" * min(total_w, 1 + _PAD + source_w + _PAD + estado_w + (_PAD + phrase_w if phrase_w else 0)), style=STYLE_INFO))
+        if not compact:  # tabla con encabezado y regla; con 1 o 2 filas, lista compacta
+            head = Text(" " + sep + "Fuente".ljust(source_w) + sep + "Estado".ljust(estado_w), style="bold")
+            if phrase_w:
+                head.append(sep + "Frase")
+            lines.append(head)
+            lines.append(Text("─" * min(total_w, 1 + _PAD + source_w + _PAD + estado_w + (_PAD + phrase_w if phrase_w else 0)), style=STYLE_INFO))
         for style, source, status, phrase in rows:
             line = Text(status[0], style=style)
             line.append(sep)
@@ -374,22 +400,14 @@ def evidence_table(text: str, items, absences=None, width: int | None = None, re
                 line.append(shown, style=STYLE_INFO)
             lines.append(line)
     if unread:
-        head = f"? {unread} declarada{'s' if unread != 1 else ''} sin leer"
-        note = "   afirmaciones con cita a archivos que el agente no abrió"
-        line = Text(head, style=STYLE_WARN_BRIGHT)
-        if len(head) + len(note) <= total_w:  # la explicación solo si cabe en la línea
-            line.append(note, style=STYLE_INFO)
-        lines.append(line)
-    cierre = Text("✓ " if total and ok == total else "· ", style=STYLE_OK if total and ok == total else STYLE_INFO)
-    cierre.append(f"{ok} de {total} citas verificadas", style=STYLE_OK if total and ok == total else STYLE_INFO)
-    lines.append(cierre)
+        head = f"? {unread} afirmaci{'ones citan' if unread != 1 else 'ón cita'} archivos que no abrí"
+        lines.append(Text(head, style=STYLE_WARN_BRIGHT))
     return Group(*lines)
 
 
-def footer(record: dict, profile: str | None, absences=None) -> Text:
-    """Pie de una sola línea para stdout (solo modo render): agente · perfil · coste · tiempo · citas N/M ok ·
-    ausencias. Sin agente (saludos, respuestas de $0 del router): solo el coste. Las palabras van siempre; el color
-    solo las acompaña. Tokens, cache, ramas, declarado sin leer y el detalle de ausencias quedan para /detalle."""
+def footer_text(record: dict, profile: str | None, absences=None) -> Text:
+    """Pie de una sola línea en texto (0.2.22): agente · perfil · coste · tiempo · citas N/M ok · ausencias. Sin
+    agente (saludos, respuestas de $0 del router): solo el coste. Es la caída de `footer` cuando el dibujo falla."""
     from minka.core import metrics
 
     out = Text(style=STYLE_INFO)
@@ -409,7 +427,111 @@ def footer(record: dict, profile: str | None, absences=None) -> Text:
     out.append(f"citas {ok}/{total} ok", style=cites_style)
     out.append(" · ")
     out.append(
-        f"ausencias {said} dicha{'s' if said != 1 else ''}, {refuted} refutada{'s' if refuted != 1 else ''}",
+        f"{said} afirmaci{'ones' if said != 1 else 'ón'} de 'no existe'; {refuted} contradicha{'s' if refuted != 1 else ''} por la búsqueda",
         style=STYLE_BAD if refuted else STYLE_INFO,
     )
     return out
+
+
+# -- pie visual (0.2.23) ----------------------------------------------------------------------------
+
+BAR_CELLS = 10
+BAR_FULL, BAR_EMPTY = "▰", "▱"
+FOOTER_SEP = " │ "
+DOT = "●"
+# (estilo, palabra para NO_COLOR) por estado del punto.
+DOT_OK, DOT_WARN, DOT_BAD, DOT_NONE = (STYLE_OK, "ok"), (STYLE_WARN, "aviso"), (STYLE_BAD, "error"), (STYLE_INFO, "sin citas")
+
+
+def footer_dot(record: dict, items=None, absences=None) -> tuple[str, str]:
+    """Estado del pie como (estilo, palabra). Rojo: cita inexistente/fuera de rango/fuera de REPOS o ausencia
+    refutada. Ámbar: algo declarado sin leer, símbolo lejano/ausente o cita ambigua. Gris: sin citas. Verde: todo ok."""
+    statuses = {getattr(i, "status", None) for i in (items or ())}
+    if (
+        int(record.get("citations_missing") or 0)
+        or int(getattr(absences, "refuted", 0) or 0)
+        or statuses & set(cit.BROKEN_STATUSES)
+    ):
+        return DOT_BAD
+    far = int(record.get("citations_symbol_far") or 0) + int(record.get("citations_symbol_absent") or 0)
+    if (
+        int(record.get("claims_unread") or 0)
+        or int(record.get("claims_unsupported") or 0)
+        or far
+        or statuses & {cit.STATUS_SYMBOL_MOVED, cit.STATUS_SYMBOL_ABSENT, cit.STATUS_AMBIGUOUS}
+    ):
+        return DOT_WARN
+    if not int(record.get("citations_total") or 0):
+        return DOT_NONE
+    return DOT_OK
+
+
+def cost_bar(session_usd: float | None, ceiling: float | None, cells: int = BAR_CELLS) -> str:
+    """Barra del gasto de la sesión sobre el tope: `cells` celdas, al menos una llena si hay gasto y todas al
+    alcanzar el tope. Sin tope (0 o None) o sin dato no hay barra."""
+    if not ceiling or ceiling <= 0 or session_usd is None:
+        return ""
+    usd = max(float(session_usd), 0.0)
+    filled = 0 if usd == 0 else min(cells, max(1, math.ceil(usd / float(ceiling) * cells)))
+    return BAR_FULL * filled + BAR_EMPTY * (cells - filled)
+
+
+def footer(
+    record: dict,
+    profile: str | None,
+    absences=None,
+    *,
+    items=None,
+    session_usd: float | None = None,
+    ceiling: float | None = None,
+    width: int | None = None,
+) -> Text:
+    """Pie visual de una línea para stdout (solo modo render):
+    `● agente · perfil │ $coste ▰▱▱▱▱▱▱▱▱▱ │ N s │ ✓ N/M │ /detalle`, más `ausencias N` solo si N > 0.
+    El punto resume el verificador (`footer_dot`); la barra es el gasto de la sesión sobre el tope (`cost_bar`). Sin
+    agente (saludos, respuestas de $0 del router): solo el coste. Con NO_COLOR el punto lleva su palabra. Si no cabe
+    en `width`, cae primero la barra y luego los segundos. Tokens, cache, ramas, declarado sin leer y el detalle de
+    ausencias siguen en /detalle."""
+    from minka.core import metrics
+
+    if not record.get("plan"):
+        out = Text(style=STYLE_INFO)
+        out.append(metrics.fmt_usd(record.get("cost_usd")), style="not dim")
+        return out
+
+    dot_style, dot_word = footer_dot(record, items, absences)
+    total = int(record.get("citations_total") or 0)
+    ok = int(record.get("citations_ok") or 0)
+    said = int(getattr(absences, "said", 0) or 0)
+    seconds = f"{float(record.get('duration_s') or 0):.0f} s"
+    bar = cost_bar(session_usd, ceiling)
+
+    def build(with_bar: bool, with_seconds: bool) -> Text:
+        out = Text(style=STYLE_INFO)
+        out.append(DOT, style=dot_style)
+        if os.getenv("NO_COLOR"):
+            out.append(" " + dot_word)
+        out.append(f" {metrics.agents_label(record)} · {profile or '?'}")
+        out.append(FOOTER_SEP)
+        out.append(metrics.fmt_usd(record.get("cost_usd")), style="not dim")
+        if with_bar and bar:
+            out.append(" " + bar)
+        if with_seconds:
+            out.append(FOOTER_SEP + seconds)
+        out.append(FOOTER_SEP)
+        if total and ok == total:
+            out.append(f"✓ {ok}/{total}", style=STYLE_OK)
+        else:
+            out.append(f"{ok}/{total} citas")
+        if said:
+            out.append(FOOTER_SEP)
+            out.append(f"ausencias {said}", style=STYLE_BAD if getattr(absences, "refuted", 0) else STYLE_INFO)
+        out.append(FOOTER_SEP + "/detalle")
+        return out
+
+    line = build(True, True)
+    if width is not None and len(line.plain) > width:
+        line = build(False, True)
+        if len(line.plain) > width:
+            line = build(False, False)
+    return line
