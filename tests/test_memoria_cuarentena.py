@@ -193,3 +193,56 @@ def test_gancho_al_cerrar_el_repl_propone_y_no_rompe(world, monkeypatch):
     # un orquestador roto no rompe el cierre
     monkeypatch.setattr(config, "PRIVATE_MODE", False, raising=False)
     minka_main._propose_memory_on_exit(SimpleNamespace(memory=None))
+
+
+# ---------------------------------------------------------------------------------------------------
+# 0.2.19: turnos negativos o fuera de alcance, afirmaciones sobre el buscador, ruta completa de repo
+# ---------------------------------------------------------------------------------------------------
+
+
+def test_los_tres_turnos_de_ejemplo_no_generan_propuestas(world):
+    turns = [
+        # 1) consulta "minka memoria listar" con respuesta negativa: no existe nada que listar
+        SimpleNamespace(request="minka memoria listar", agents=["architecture_agent"], useful=True, citations=[],
+                        result="No existe un comando así en el código; lo más cercano está en svc-api/service/token.go:6.",
+                        claims={"absences_said": 1}),
+        # 2) turno no útil según el router ([NO ENCONTRADO]) aunque traiga una cita válida
+        SimpleNamespace(request="¿dónde está X?", agents=["architecture_agent"], useful=False, citations=[],
+                        result="[NO ENCONTRADO] en svc-api/service/token.go:6.", claims={}),
+        # 3) fuera de alcance / sin evidencia / 0 hallazgos con citas válidas
+        SimpleNamespace(request="revisa", agents=["architecture_agent"], useful=True, citations=[],
+                        result="Sin evidencia de ese flujo; 0 hallazgos en svc-api/service/token.go:6 y queda fuera del alcance.",
+                        claims={}),
+    ]
+    assert memoria.propose_from_turns(config, "demo", turns, world.index) == [] and not world.pending.exists()
+    assert all(memoria.negative_turn(t) for t in turns)
+    assert not memoria.negative_turn(_turn(GOOD))
+
+
+def test_afirmaciones_sobre_el_buscador_y_citas_sin_ruta_completa_no_se_proponen(world):
+    result = "\n".join([
+        GOOD,
+        "La relevancia del top-k baja con ruido en svc-api/service/token.go:6.",  # habla del buscador: fuera
+        "semantic_search devuelve `ResolveToken()` (svc-api/service/token.go:6).",  # idem
+        "El token se resuelve en `ResolveToken()` (service/token.go:6).",  # sin repo: fuera
+        "`Other()` está en token.go:10.",  # solo nombre de archivo: fuera
+        "`Other()` vive en api/service/token.go:10.",  # alias de REPOS: vale
+    ])
+    saved = memoria.propose_from_turns(config, "demo", [_turn(result)], world.index)
+    assert [p.texto for p in saved] == [GOOD, "`Other()` vive en api/service/token.go:10."]
+    assert memoria.full_repo_path("svc-api/service/token.go", world.index) and memoria.full_repo_path("api/service/token.go", world.index)
+    assert not memoria.full_repo_path("service/token.go", world.index) and not memoria.full_repo_path("token.go", world.index)
+    assert not memoria.full_repo_path("svc-api/service/token.go", RepoIndex({}))
+
+
+@pytest.mark.parametrize("frase", ["no existe", "no hay nada", "[NO ENCONTRADO]", "sin evidencia", "0 hallazgos",
+                                   "fuera del alcance", "fuera de alcance", "no se encontró", "no encontré", "ningún cliente", "ninguna llamada"])
+def test_lista_cerrada_de_frases_negativas(frase):
+    assert memoria.NEGATIVE_RE.search(f"Conclusión: {frase} en el repo.")
+
+
+@pytest.mark.parametrize("frase", ["relevancia", "ruido", "top-k", "top k", "ranking", "reranker", "semantic_search",
+                                   "búsqueda semántica", "índice vectorial", "embeddings"])
+def test_lista_cerrada_de_frases_del_buscador(frase):
+    assert memoria.SELF_SEARCH_RE.search(f"El {frase} del resultado es alto.")
+    assert not memoria.SELF_SEARCH_RE.search(GOOD)

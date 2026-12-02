@@ -13,12 +13,16 @@ Símbolo cerca de la cita (paso 12): si la línea trae un identificador en backt
 `_` o `.`, debe estar a ≤ SYMBOL_WINDOW líneas de la citada (`citations._check_symbols`). Si está
 en otra parte del archivo: `⚠ símbolo a N líneas`; si no está: `⚠ símbolo no está en el archivo`.
 `total`/`missing` se conservan tal cual; `ok`, `symbol_far` y `symbol_absent` son los nuevos.
+
+`items` (0.2.20): una entrada por cita en orden de aparición, con la ruta, la línea (None si no la
+trae) y el estado de `citations.STATUS_*` (más `STATUS_SYMBOL_MOVED`/`ABSENT` cuando el símbolo falla).
+Solo datos para la capa de presentación (`core/render.py`): no cambia ninguna decisión ni el texto.
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from minka.core.tools.analysis import citations as cit
 
@@ -32,6 +36,13 @@ _QUOTED_RE = re.compile(r'"[^"\n]*"|\'[^\'\n]*\'')
 
 
 @dataclass
+class CitationItem:
+    path: str
+    line: int | None
+    status: str  # citations.STATUS_*: ok, inexistente, fuera_rango, fuera_de_repos, ambigua, elidida, simbolo_*
+
+
+@dataclass
 class CheckResult:
     text: str
     total: int = 0
@@ -39,6 +50,7 @@ class CheckResult:
     ok: int = 0  # resuelta, en rango y con el símbolo cerca (o sin símbolo que comprobar)
     symbol_far: int = 0
     symbol_absent: int = 0
+    items: list[CitationItem] = field(default_factory=list)
 
     @property
     def summary(self) -> str:
@@ -130,6 +142,8 @@ def _annotate_line(line: str, index: cit.RepoIndex, cache: dict) -> tuple[str, C
         path, start = m.group(1), m.group(2)
         counts.total += 1
         status = _status(index, path, int(start) if start else None, cache)
+        item = CitationItem(path, int(start) if start else None, status)
+        counts.items.append(item)
         mark = _mark_for(status)
         if mark == MARK_MISSING:
             suggestion = cache.setdefault(("suggest", path), index.suggest(path))
@@ -144,9 +158,11 @@ def _annotate_line(line: str, index: cit.RepoIndex, cache: dict) -> tuple[str, C
             )
             if sym_status == cit.STATUS_SYMBOL_MOVED:
                 counts.symbol_far += 1
+                item.status = sym_status
                 mark = MARK_SYMBOL_FAR.format(n=distance)
             elif sym_status == cit.STATUS_SYMBOL_ABSENT:
                 counts.symbol_absent += 1
+                item.status = sym_status
                 mark = MARK_SYMBOL_ABSENT
             else:
                 counts.ok += 1
@@ -185,5 +201,6 @@ def verify(text: str, index: cit.RepoIndex | None) -> CheckResult:
         result.ok += counts.ok
         result.symbol_far += counts.symbol_far
         result.symbol_absent += counts.symbol_absent
+        result.items.extend(counts.items)
     result.text = "\n".join(lines)
     return result

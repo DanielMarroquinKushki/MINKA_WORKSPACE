@@ -3,8 +3,10 @@
 Minka nunca escribe sola en knowledge/team/ ni en el session_log. Al cerrar el REPL (o con
 `minka memoria proponer`) se generan hasta MEMORIA_MAX_PROPUESTAS candidatas a partir de los turnos
 útiles de la sesión: líneas con cita `archivo:línea` cuyas citas pasan `citation_check` hoy, sin marcas
-del verificador ("⚠ sin respaldo", "⚠ sin fuente", "⚠ no existe", "(inferido…") y de turnos sin
-"declarado sin leer". Nunca se guarda el pedido del usuario: solo afirmaciones con cita.
+del verificador ("⚠ sin respaldo", "⚠ sin fuente", "⚠ no existe", "(inferido…"), con ruta completa de repo
+(`repo/ruta:línea`), de turnos sin "declarado sin leer" ni conclusión negativa o fuera de alcance (no útil,
+ausencias dichas, NEGATIVE_RE), y que no hablen del propio buscador (SELF_SEARCH_RE). Nunca se guarda el
+pedido del usuario: solo afirmaciones con cita.
 
 Cuarentena: <PROJECTS_DIR>/<proyecto>/memoria/pendientes/<id>.json (0600 en carpeta 0700), con id,
 fecha, texto, citas y estado; MEMORIA_KEEP_DAYS (30) en pendientes; las rechazadas se borran. Con
@@ -30,6 +32,7 @@ from minka.core import metrics, security
 from minka.core.orchestrator import citation_check
 from minka.core.orchestrator.claim_check import _MARKS_RE, strip_marks
 from minka.core.tools.analysis import citations as cit
+from minka.core.tools.git.branches import ABSENCE_RE
 
 DEFAULT_MAX = 5
 DEFAULT_KEEP_DAYS = 30
@@ -39,6 +42,19 @@ APPROVED_TITLE = "Memoria aprobada por {user}"
 _ENTRY_RE = re.compile(r"^## \d{4}-\d{2}-\d{2}\b")
 _HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s")
 _DISCARD_MARKS = ("⚠", "(inferido", "(solo knowledge", "(depende de runtime", "declarado sin leer")
+# Conclusión negativa o fuera de alcance del TURNO (lista cerrada, probada): además de las señales
+# estructuradas (turno no útil, ausencias dichas en claims), estas frases descartan el turno entero.
+NEGATIVE_RE = re.compile(
+    ABSENCE_RE.pattern + r"|\bsin evidencia\b|\b0 hallazgos\b|\bfuera de(?:l)? alcance\b|\bno se encontr\w*\b"
+    r"|\bno encontr\w*\b|\bning[uú]n[ao]?\b",
+    re.IGNORECASE,
+)
+# Afirmaciones sobre el propio buscador (lista cerrada, probada): no son hechos del código.
+SELF_SEARCH_RE = re.compile(
+    r"\b(?:relevancia|ruido|top[- ]?k|ranking|re-?rank\w*|semantic_search|b[úu]squeda sem[áa]ntica|"
+    r"[íi]ndice (?:vectorial|rag|sem[áa]ntico)|embeddings?|chroma\w*)\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -85,6 +101,30 @@ def reviewer() -> str:
 # -- candidatas ------------------------------------------------------------------------------------
 
 
+def negative_turn(turn) -> bool:
+    """Turno con conclusión negativa o fuera de alcance: no útil (router.is_useful_result), ausencias dichas
+    en sus señales estructuradas (claims["absences_said"]) o una frase de NEGATIVE_RE en el resultado."""
+    if not getattr(turn, "useful", True):
+        return True
+    claims = getattr(turn, "claims", None) or {}
+    if int(claims.get("absences_said") or 0) > 0:
+        return True
+    # Sin las marcas del verificador: "⚠ no existe" sobre una cita no es una conclusión del turno.
+    return NEGATIVE_RE.search(strip_marks(getattr(turn, "result", "") or "")) is not None
+
+
+def full_repo_path(cited: str, index: cit.RepoIndex | None) -> bool:
+    """`repo/ruta:línea`: la ruta empieza por un alias de REPOS o por el nombre de la carpeta del repo y
+    tiene al menos un componente más."""
+    if index is None or index.empty:
+        return False
+    parts = cited.split("/")
+    if len(parts) < 2:
+        return False
+    heads = set(index.roots) | {root.name for root in index.roots.values()}
+    return parts[0] in heads
+
+
 def _clean_line(line: str) -> str:
     line = re.sub(r"^\s*[-*•]\s+", "", line.strip())
     return strip_marks(line).strip()
@@ -103,9 +143,13 @@ def candidate_lines(result: str, index: cit.RepoIndex | None) -> list[tuple[str,
             continue
         if any(m in raw for m in _DISCARD_MARKS) or _MARKS_RE.search(raw):
             continue
+        if SELF_SEARCH_RE.search(raw):
+            continue
         cites = [m.group(0) for m in cit.CITATION_RE.finditer(raw) if m.group(2)]
         if not cites:
             continue
+        if not all(full_repo_path(m.group(1), index) for m in cit.CITATION_RE.finditer(raw) if m.group(2)):
+            continue  # sin ruta completa de repo no se propone
         if index is not None and not index.empty:
             checked = citation_check.verify(raw, index)
             if checked.missing or checked.symbol_far or checked.symbol_absent or checked.total != checked.ok:
@@ -138,8 +182,8 @@ def propose_from_turns(cfg, project: str, turns, index: cit.RepoIndex | None, to
     saved: list[Propuesta] = []
     seen_text: set[str] = set()
     for turn in turns:
-        if not getattr(turn, "useful", True) or not getattr(turn, "agents", None):
-            continue
+        if not getattr(turn, "agents", None) or negative_turn(turn):
+            continue  # conclusión negativa o fuera de alcance: nada de ese turno entra
         claims = getattr(turn, "claims", None) or {}
         if int(claims.get("unread") or 0) > 0:
             continue  # "declarado sin leer" en ese paso: nada de ese turno entra

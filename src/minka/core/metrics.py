@@ -808,6 +808,11 @@ def fmt_cache(tokens: dict) -> str:
     return "cache –" if ratio is None else f"cache {ratio:.0%}"
 
 
+def agents_label(record: dict) -> str:
+    """Agentes del plan sin el sufijo `_agent`, unidos por →; sin plan, la ruta del router."""
+    return "→".join(_short(a) for a in record.get("plan") or []) or (record.get("router") or "?")
+
+
 def format_run_summary(record: dict) -> str:
     """Línea final de una corrida, sin markup: apta para stderr."""
     tokens = record.get("tokens") or {}
@@ -815,7 +820,7 @@ def format_run_summary(record: dict) -> str:
         tokens.get(k) or 0
         for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
     )
-    agents = "→".join(_short(a) for a in record.get("plan") or []) or (record.get("router") or "?")
+    agents = agents_label(record)
     if (record.get("fix_loop_iters") or 0) > 1:
         agents += f" (fix-loop ×{record['fix_loop_iters']})"
     return (

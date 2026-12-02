@@ -1696,7 +1696,7 @@ wheels = [
 
 [[package]]
 name = "minka-workspace"
-version = "0.2.18"
+version = "0.2.20"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic", extra = ["bedrock"] },

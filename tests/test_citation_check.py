@@ -49,6 +49,17 @@ def test_anota_inexistente_y_fuera_de_rango(index):
     assert (r.ok, r.symbol_far, r.symbol_absent) == (1, 0, 0)
 
 
+def test_items_por_cita_con_ruta_linea_y_estado(index):
+    """items (0.2.20): una entrada por cita, en orden, solo datos: contadores y texto siguen iguales."""
+    r = cc.verify("Ver service/token.go:42 y service/gone.go:3; también service/token.go:900 y service/main.go.", index)
+    assert [(i.path, i.line, i.status) for i in r.items] == [
+        ("service/token.go", 42, "ok"), ("service/gone.go", 3, "inexistente"),
+        ("service/token.go", 900, "fuera_rango"), ("service/main.go", None, "ambigua"),
+    ]
+    assert (r.total, r.missing, r.ok) == (4, 2, 2) and len(r.items) == r.total
+    assert cc.verify("sin citas", index).items == [] and cc.verify("service/token.go:1", None).items == []
+
+
 def test_marcador_fuera_del_backtick(index):
     r = cc.verify("La cita `service/gone.go:3` falla.", index)
     assert r.text == "La cita `service/gone.go:3` ⚠ no existe falla."

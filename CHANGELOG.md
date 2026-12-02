@@ -1,5 +1,70 @@
 # Cambios
 
+## 0.2.20 — shell: paneles por sección, color por cita y pie de cobertura (solo TTY interactivo)
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS` ni `MODELS`.
+Sin dependencias nuevas (rich ya estaba). La capa actúa únicamente donde `render.should_render` ya daba verdadero;
+con `--quiet`, `--json-out`, `--plain`, `MINKA_PLAIN`, `MINKA_SOURCE=bridge` o sin TTY la salida es la de siempre,
+byte a byte (`print_response` delega en `print_result`), y la línea de stderr del pie de corrida no cambia.
+
+- **Datos (`citation_check.CheckResult.items`)**: una `CitationItem(path, line, status)` por cita, en orden, con el
+  estado de `citations.STATUS_*` (y `simbolo_movido`/`simbolo_ausente` cuando falla el símbolo). El orquestador la
+  conserva en `last_citation_items` (se vacía por corrida). Solo datos: ni las decisiones ni el texto anotado cambian.
+- **Paneles (`render.print_response`)**: el Markdown se parte por `##`/`###` fuera de bloques ``` en paneles con el
+  título a la izquierda; un `# h1` inicial sale como encabezado fuera de los paneles; sin encabezados, un solo panel.
+  Las marcas ⚠, la nota "Búsqueda sobre" y "Respuesta acotada" siguen dentro del contenido.
+- **Color por cita y por marca (`render.ColorMarkdown`, párrafos, ítems y celdas de tabla)**: verde = cita verificada
+  con línea; ámbar = `⚠ símbolo a N líneas`, `⚠ símbolo no está en el archivo`, `(solo knowledge…)`, `⚠ sin fuente`,
+  `⚠ inconsistente…`; rojo = `⚠ no existe`, `⚠ línea fuera de rango`, `⚠ sin respaldo`, `⚠ id inexistente…`;
+  gris = cita sin línea, ambigua o elidida, `(doc…)`, `(propuesto)`, `(inferido…)`, `(depende de runtime)`,
+  `(entrada del…)`, "Búsqueda sobre", "Respuesta acotada", `[fuera del stack: N]`. Conjunto cerrado: nunca se
+  interpreta prosa del modelo y el texto de cada marca se conserva junto al color (NO_COLOR y daltonismo).
+- **Pie en stdout (`render.footer`, `main._print_footer`)**: solo en modo render y después de `_check_absences`:
+  `agente · perfil · $costo · citas ok/total · N sin respaldo [· N declarado sin leer] · ausencias dichas, refutadas`.
+  Citas en rojo si falta alguna, verde si todas ok, ámbar si solo hay marcas de símbolo; "sin respaldo" y
+  "refutadas" en rojo cuando son > 0; "declarado sin leer" en ámbar y solo si hay. `metrics.agents_label` (nuevo)
+  lo comparte con `format_run_summary`, cuya salida no cambia.
+- Tests (`tests/test_render_paneles.py`, 15 + 1 en `test_citation_check.py`): títulos de panel, fence que no parte,
+  marcas y nota dentro del panel, color por estado en prosa y tabla, ámbar/gris/desconocida sin color, NO_COLOR con
+  las palabras, modo crudo byte a byte igual a `print_result`, anchos 100/60/40, pie con colores, `_print_footer`
+  solo con render y registro, `last_citation_items` en el orquestador, `items` del verificador.
+  `tests/test_render.py` pasa sin cambiar expectativas.
+
+### Límites
+- Dentro de un panel el contenido pierde 4 columnas: a 60 columnas o menos las celdas largas de una tabla se parten
+  en dos líneas (nunca se duplican); el pie se envuelve si no cabe en el ancho.
+- El color de una cita depende de `last_citation_items`: una cita que el verificador no vio (entre comillas, dentro de
+  ``` o con `CITATION_CHECK_ENABLED=false`) sale sin color. "Ausencia refutada" solo se colorea en el pie: la línea
+  de la respuesta no se marca (igual que hoy).
+- Un `##` dentro de un bloque ``` no parte; un encabezado `####` o más profundo queda dentro del panel.
+- `NO_COLOR` lo honra rich (no hay lógica propia): quita el color, conserva negrita/atenuado y las marcas.
+
+## 0.2.19 — memoria: sin conclusiones negativas ni citas sin repo; el REPL no manda comandos de la shell al modelo (sin etiqueta propia: se publica dentro de 0.2.20)
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS` ni `MODELS`.
+
+- **Memoria (A)**: no se propone nada de un turno con conclusión negativa o fuera de alcance. Señales estructuradas
+  primero: turno no útil (`router.is_useful_result`) y `claims["absences_said"]` (nuevo: `absence_check.extract` al
+  registrar el turno, sin git grep); después `NEGATIVE_RE`, lista cerrada y probada (`no existe`, `no hay`,
+  `[NO ENCONTRADO`, `sin evidencia`, `0 hallazgos`, `fuera de(l) alcance`, `no (se) encontr…`, `ningún/ninguna`).
+  Tampoco entran afirmaciones sobre el propio buscador (`SELF_SEARCH_RE`, lista cerrada: relevancia, ruido, top-k,
+  ranking, rerank, semantic_search, búsqueda semántica, índice vectorial/RAG, embeddings, chroma). Toda cita de una
+  propuesta debe llevar ruta completa de repo (`repo/ruta:línea`: alias de REPOS o nombre de la carpeta del repo);
+  sin ella la línea no se propone.
+- **REPL (B)**: una línea que empieza por `minka ` o por un subcomando del CLI, derivados de la app de typer
+  (`cli_command_names`: grupos con sus subcomandos y comandos sueltos), no va al modelo: imprime "eso es un comando
+  de la shell; sal del REPL (Ctrl-D) y córrelo" y sigue, a coste cero. Para no comerse pedidos reales, un comando
+  suelto cuenta solo si va solo, con una opción `-…` o con un alias de REPOS ("verificar pos" sí; "verificar el flujo"
+  es un pedido), y un grupo solo con uno de sus subcomandos.
+- Tests: los 3 turnos de ejemplo (consulta "minka memoria listar" con respuesta "no existe", turno no útil, "sin
+  evidencia / 0 hallazgos / fuera del alcance") no generan propuestas; cita sin ruta completa no se propone; listas
+  cerradas probadas frase a frase; el REPL con orquestador falso recibe 0 llamadas ante tres comandos.
+
+### Límites
+- Las listas `NEGATIVE_RE` y `SELF_SEARCH_RE` son cerradas: una negación con otra redacción pasa a cuarentena y la
+  decide la revisión humana. `absences_said` cuenta frases, no comprueba el repo.
+- Un pedido que empiece exactamente por un comando con una opción `-…` o un alias de REPOS se trata como comando.
+
 ## 0.2.18 — memoria con cuarentena: minka propone, una persona aprueba
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS` ni `MODELS`.

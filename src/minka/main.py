@@ -50,7 +50,7 @@ from rich.prompt import Confirm
 from rich.table import Table
 from typer.core import TyperGroup
 
-from minka._app import PLAIN_ENV, QUIET_ENV, SOURCE_ENV
+from minka._app import APP_NAME, PLAIN_ENV, QUIET_ENV, SOURCE_ENV
 from minka.config_loader import config
 from minka.core import metrics, render, trace_log
 from minka.core.orchestrator import budget, router
@@ -622,6 +622,17 @@ def blame_text(arg: str) -> str:
     return git_tools.git_blame(str(root), real.relative_to(root).as_posix(), start, end)
 
 
+def _print_footer(orchestrator, shown: bool) -> None:
+    """Pie de cobertura en stdout, solo en modo render (TTY interactivo) y tras `_check_absences`:
+    agente, perfil, costo, citas ok/total, sin respaldo y ausencias. La línea de stderr no cambia."""
+    record = getattr(orchestrator, "last_run_record", None)
+    if not shown or not record:
+        return
+    console.print(
+        render.footer(record, getattr(orchestrator, "last_profile", None), getattr(orchestrator, "last_absences", None))
+    )
+
+
 def _print_run_summary(orchestrator, quiet: bool) -> None:
     """Línea final de la corrida en stderr (tokens, cache, costo, tiempo, agentes)."""
     if quiet or os.getenv(QUIET_ENV):
@@ -997,12 +1008,12 @@ def main(
             raise typer.Exit(code=1)
         # Markdown legible solo con TTY y sin --quiet/--json-out/--plain/bridge; si no, el
         # texto crudo sin marcado de Rich (no se come los [...]). Ver core/render.py.
-        render.print_result(
-            result,
-            console,
-            render=render.should_render(quiet=quiet, json_out=json_out is not None, plain=plain),
+        shown = render.should_render(quiet=quiet, json_out=json_out is not None, plain=plain)
+        render.print_response(
+            result, console, render=shown, citations=getattr(orchestrator, "last_citation_items", None)
         )
         _check_absences(orchestrator, result)
+        _print_footer(orchestrator, shown)
         _print_run_summary(orchestrator, quiet)
         # last_run_ok distingue "corrió y respondió" de "no pudo correr"
         # (p.ej. sesión AWS expirada, que devuelve un string, no una excepción).
@@ -1067,6 +1078,9 @@ def main(
                         "[yellow]Comando desconocido. Disponibles: /status, /clear, /detalle, /blame, /bien, /mal, salir.[/yellow]"
                     )
                     continue
+                if is_shell_command(user_input, getattr(config, "REPOS", {}) or {}):
+                    console.print(f"[yellow]{SHELL_COMMAND_MSG}[/yellow]")  # coste cero: no va al modelo
+                    continue
                 # El historial vive en orchestrator.memory: aquí solo viaja el pedido crudo.
                 try:
                     while True:
@@ -1086,16 +1100,55 @@ def main(
                 if result is None:
                     continue
                 console.print()
-                render.print_result(
-                    result, console, render=render.should_render(quiet=quiet, plain=plain)
+                shown = render.should_render(quiet=quiet, plain=plain)
+                render.print_response(
+                    result, console, render=shown, citations=getattr(orchestrator, "last_citation_items", None)
                 )
                 console.print()
                 _check_absences(orchestrator, result)
+                _print_footer(orchestrator, shown)
                 _print_run_summary(orchestrator, quiet)
         except (KeyboardInterrupt, EOFError):
             pass
         _propose_memory_on_exit(orchestrator)
         console.print("\nSesión terminada. Hasta luego.")
+
+
+SHELL_COMMAND_MSG = "eso es un comando de la shell; sal del REPL (Ctrl-D) y córrelo"
+
+
+def cli_command_names() -> dict[str, set[str]]:
+    """Subcomandos del CLI derivados de la app de typer: {comando: {subcomandos}} (grupos con sus comandos;
+    comandos sueltos con conjunto vacío)."""
+    out: dict[str, set[str]] = {}
+    for cmd in app.registered_commands:
+        out[cmd.name or cmd.callback.__name__] = set()
+    for group in app.registered_groups:
+        inner = group.typer_instance
+        out[group.name or ""] = {c.name or c.callback.__name__ for c in inner.registered_commands}
+    out.pop("", None)
+    return out
+
+
+def is_shell_command(line: str, repos: dict | None = None) -> bool:
+    """Línea del REPL que es un comando del CLI y no un pedido: empieza por `minka`, por un grupo (memoria,
+    evals, knowledge) seguido de uno de sus subcomandos o una opción, o por un comando suelto (doctor, stats,
+    trace, init, verificar) solo, con una opción `-…` o con un alias de REPOS. "verificar el flujo" sigue siendo
+    un pedido para el modelo."""
+    tokens = (line or "").strip().split()
+    if not tokens:
+        return False
+    first = tokens[0].lower()
+    if first == APP_NAME:
+        return True
+    names = cli_command_names()
+    if first not in names:
+        return False
+    if len(tokens) == 1 or tokens[1].startswith("-"):
+        return True
+    if names[first]:
+        return tokens[1].lower() in names[first]
+    return tokens[1] in (repos or {})
 
 
 def _propose_memory_on_exit(orchestrator) -> None:

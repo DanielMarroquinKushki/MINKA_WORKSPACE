@@ -110,6 +110,8 @@ class Orchestrator:
         self.last_citations_ok: int = 0
         self.last_citations_symbol_far: int = 0
         self.last_citations_symbol_absent: int = 0
+        # Una entrada por cita de la corrida (ruta, línea, estado): solo para la capa de presentación.
+        self.last_citation_items: list[citation_check.CitationItem] = []
         # Ramas de REPOS (tools/git/branches.py): foto por sesión, refrescada al inicio de cada
         # corrida; solo para /status, el resumen (stderr) y la nota "Búsqueda sobre:". Nunca al modelo.
         self.branches: repo_branches.RepoBranches | None = None
@@ -496,8 +498,14 @@ class Orchestrator:
             self.last_citations_ok += checked.ok
             self.last_citations_symbol_far += checked.symbol_far
             self.last_citations_symbol_absent += checked.symbol_absent
+            self.last_citation_items.extend(checked.items)
         self.last_response_lines = len(result.splitlines()) if result else 0
-        self.memory.add(request, agents, result, useful, claims=dict(self.last_claims))
+        claims = dict(self.last_claims)
+        # Señal estructurada para la memoria con cuarentena: ausencias dichas en este turno (sin git grep).
+        claims["absences_said"] = (
+            absence_check.extract(claim_check.strip_marks(result), getattr(config, "REPOS", {}) or {}).said if result else 0
+        )
+        self.memory.add(request, agents, result, useful, claims=claims)
         return result
 
     def _get_agent(self, name: str):
@@ -693,6 +701,7 @@ class Orchestrator:
         self.last_citations_ok = 0
         self.last_citations_symbol_far = 0
         self.last_citations_symbol_absent = 0
+        self.last_citation_items = []
         self.last_response_lines = 0
         self.last_claims = self._empty_claims()
         self.last_investigation_line = None
