@@ -409,6 +409,11 @@ _register(
 _PATH_PARAMS = ("path", "repo_path")
 # Tools que escriben: no pueden tocar el knowledge genérico del motor.
 _WRITE_TOOLS = {"write_file", "apply_diff", "create_branch", "commit_change"}
+
+
+def write_tool_names() -> frozenset[str]:
+    """Tools que escriben (pasan por el ApprovalGate): el progreso se pausa mientras corren."""
+    return frozenset(_WRITE_TOOLS)
 _OUTSIDE = "fuera de los repos configurados; usa list_repos"
 
 

@@ -255,7 +255,7 @@ def test_repl_ejecuta_los_tres_comandos_sin_modelo_ni_turnos(repl):
     assert re.search(r"\b4\s+func ResolveToken", result.output)  # Rich expande el tabulador; el prompt "> " precede
     assert "RAG_ENABLED=False" in result.output
     assert result.output.count(sin_modelo.LABEL) == 3
-    assert "Comandos: /ayuda, /status" in result.output and "/buscar, /grep, /leer, /bien" in result.output  # arranque
+    assert "Comandos: /ayuda, /status" in result.output and "/buscar, /grep, /leer, /copiar, /bien" in result.output  # arranque
     assert "Comando desconocido. Disponibles: /ayuda" in result.output and "/buscar, /grep, /leer" in result.output.split("Comando desconocido")[1]
 
 

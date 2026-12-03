@@ -18,7 +18,10 @@ from rich.table import Table
 from rich.text import Text
 
 TAGLINE = "minga: trabajo en equipo entre personas y agentes sobre tu código"
-SHORTCUTS = "/ayuda /status /detalle /bien /mal /buscar /grep /leer"
+SHORTCUTS = "/ayuda /status /detalle /bien /mal /buscar /grep /leer /copiar"
+PROMPT_END = "› "
+MIXED_BRANCHES = "ramas mixtas"
+BRANCH_TIMEOUT = 2.0  # segundos por repo (git de solo lectura)
 TOOLBAR_MIN_WIDTH = 20
 
 
@@ -158,3 +161,39 @@ def status_panels(fields: dict) -> list[Panel]:
         Panel(proyecto, title="Proyecto y repos", border_style="cyan", expand=False),
         Panel(memoria, title="Memoria y feedback", border_style="cyan", expand=False),
     ]
+
+
+# -- prompt con contexto (0.2.30): "proyecto · rama › " --------------------------------------------------
+
+
+def current_branches(repos: dict | None, timeout: float = BRANCH_TIMEOUT) -> dict[str, str | None]:
+    """Rama checkouteada por alias con `git rev-parse --abbrev-ref HEAD` (lista de argumentos, sin shell,
+    timeout por repo). None cuando no se pudo leer. Nunca lanza."""
+    out: dict[str, str | None] = {}
+    for alias, path in (repos or {}).items():
+        if not path:
+            continue
+        try:
+            proc = subprocess.run(
+                ["git", "-C", str(path), "rev-parse", "--abbrev-ref", "HEAD"],
+                capture_output=True, text=True, timeout=timeout,
+            )
+            out[alias] = proc.stdout.strip() or None if proc.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError, ValueError):
+            out[alias] = None
+    return out
+
+
+def prompt_text(project: str | None, branches: dict[str, str | None] | None) -> str:
+    """Prompt del REPL: "proyecto · rama › " si todos los repos están en la misma rama, "proyecto · ramas
+    mixtas › " si no (o si alguna no se pudo leer); sin repos, "proyecto › "; sin proyecto, el prompt de siempre."""
+    if not project:
+        from minka.core.repl_input import PROMPT
+
+        return PROMPT
+    values = list((branches or {}).values())
+    if not values:
+        return f"{project} {PROMPT_END}"
+    if all(values) and len(set(values)) == 1:
+        return f"{project} · {values[0]} {PROMPT_END}"
+    return f"{project} · {MIXED_BRANCHES} {PROMPT_END}"

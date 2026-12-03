@@ -52,7 +52,7 @@ from typer.core import TyperGroup
 
 from minka._app import APP_NAME, PLAIN_ENV, QUIET_ENV, SOURCE_ENV
 from minka.config_loader import config
-from minka.core import metrics, render, sin_modelo, trace_log
+from minka.core import metrics, portapapeles, progress, render, sin_modelo, trace_log
 from minka.core.orchestrator import budget, router
 
 
@@ -408,6 +408,7 @@ def _run_local_command(line: str) -> None:
     """/buscar, /grep y /leer (core/sin_modelo.py): herramientas locales sin modelo. Texto plano ya redactado y
     recortado, más la etiqueta de coste cero; si el dibujo falla, print simple."""
     result = sin_modelo.run(line, config)
+    portapapeles.remember(result.text)
     try:
         console.print(result.text, markup=False, highlight=False, soft_wrap=True)
         console.print(sin_modelo.LABEL, markup=False, highlight=False, style="dim")
@@ -1123,7 +1124,7 @@ def main(
     orchestrator.voice = _voice(completo=completo, debug=debug, plain=plain)
     # Flags de runtime que leen los agentes (avisos en stderr, progreso en TTY).
     config.QUIET = quiet
-    config.PROGRESS_ENABLED = json_out is None
+    config.PROGRESS_ENABLED = json_out is None and not plain  # la línea de progreso solo con render
     if trace:
         config.TRACE_ENABLED = True
 
@@ -1189,11 +1190,26 @@ def main(
                 turns=len(getattr(orchestrator, "memory", [])), session_usd=float(getattr(orchestrator, "session_usd", 0.0) or 0.0),
                 ceiling=float(getattr(getattr(orchestrator, "budget", None), "ceiling", 0.0) or 0.0),
             )
+            branches_now: dict = {}
+
+            def _refresh_prompt() -> None:
+                """Ramas de REPOS para el prompt (git de solo lectura, 2 s por repo); un fallo deja el prompt anterior."""
+                try:
+                    branches_now.clear()
+                    branches_now.update(shell.current_branches(getattr(config, "REPOS", {}) or {}))
+                except Exception:  # noqa: BLE001
+                    pass
+
+            _refresh_prompt()
+            reader.prompt = lambda: shell.prompt_text(getattr(config, "ACTIVE_PROJECT", None), branches_now)
+        else:
+            def _refresh_prompt() -> None:
+                return None
         keys = " Enter envía; Alt+Enter, salto de línea." if reader.tty else ""
         # Dos líneas desde la columna 0: la segunda ya no nace del corte por ancho de una sola línea larga.
         console.print(f"[dim]Escribe tu pedido en español.{keys}[/dim]")
         console.print(
-            "[dim]Comandos: /ayuda, /status, /clear, /detalle, /blame, /buscar, /grep, /leer, /bien, /mal, salir.[/dim]\n"
+            "[dim]Comandos: /ayuda, /status, /clear, /detalle, /blame, /buscar, /grep, /leer, /copiar, /bien, /mal, salir.[/dim]\n"
         )
         try:
             while True:
@@ -1236,16 +1252,20 @@ def main(
                 if sin_modelo.is_local_command(user_input):
                     _run_local_command(user_input)  # coste cero: no va al modelo ni suma turnos
                     continue
+                if low == "/copiar":
+                    console.print(portapapeles.copiar_ultimo(), markup=False, highlight=False)  # sin modelo, sin log
+                    continue
                 if low.startswith("/"):
                     console.print(
                         "[yellow]Comando desconocido. Disponibles: /ayuda, /status, /clear, /detalle, /blame, "
-                        "/buscar, /grep, /leer, /bien, /mal, salir.[/yellow]"
+                        "/buscar, /grep, /leer, /copiar, /bien, /mal, salir.[/yellow]"
                     )
                     continue
                 if is_shell_command(user_input, getattr(config, "REPOS", {}) or {}):
                     console.print(f"[yellow]{SHELL_COMMAND_MSG}[/yellow]")  # coste cero: no va al modelo
                     continue
                 # El historial vive en orchestrator.memory: aquí solo viaja el pedido crudo.
+                progress.set_session_cost(getattr(orchestrator, "session_usd", None))  # ya calculado: solo se muestra
                 try:
                     while True:
                         try:
@@ -1269,9 +1289,11 @@ def main(
                     result, console, render=shown, citations=getattr(orchestrator, "last_citation_items", None)
                 )
                 console.print()
+                portapapeles.remember(result if isinstance(result, str) else None)
                 _check_absences(orchestrator, result)
                 _print_footer(orchestrator, shown, result if isinstance(result, str) else "")
                 _print_run_summary(orchestrator, quiet, shown=shown)
+                _refresh_prompt()
         except (KeyboardInterrupt, EOFError):
             pass
         _propose_memory_on_exit(orchestrator)

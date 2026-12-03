@@ -68,8 +68,11 @@ class ReplReader:
         pt_input=None,
         pt_output=None,
         toolbar=None,
+        prompt=None,
     ) -> None:
         self.console = console
+        # Callable sin argumentos → texto del prompt (shell.prompt_text); None o fallo = PROMPT de siempre.
+        self.prompt = prompt
         # Callable sin argumentos → texto de la barra inferior (shell.toolbar_text); None = sin barra. Se
         # consulta en cada redibujo de prompt_toolkit, así refleja el turno recién terminado.
         self.toolbar = toolbar
@@ -141,7 +144,7 @@ class ReplReader:
         from minka.core.shell import toolbar_style
 
         return PromptSession(
-            message=[("bold fg:ansigreen", PROMPT)],
+            message=self._message,
             history=InMemoryHistory(),
             multiline=True,
             key_bindings=bindings,
@@ -149,6 +152,20 @@ class ReplReader:
             style=Style.from_dict(toolbar_style()),  # barra oscura (16 colores ANSI), sin el fondo invertido
             **extra,
         )
+
+    def _message(self):
+        """Prompt como texto con formato: el del callable (proyecto · rama ›) o PROMPT si no hay o falla; sin
+        color con NO_COLOR."""
+        text = PROMPT
+        if self.prompt is not None:
+            try:
+                text = self.prompt() or PROMPT
+            except Exception:  # noqa: BLE001 — un fallo del prompt nunca rompe el REPL
+                text = PROMPT
+        import os
+
+        style = "" if os.getenv("NO_COLOR") else "bold fg:ansigreen"
+        return [(style, text)]
 
     def _bottom_toolbar(self):
         """Barra inferior como texto con formato (segmentos tenues) o None si no hay callable o está vacía;

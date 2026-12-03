@@ -34,7 +34,7 @@ from minka.core.memory.session_memory import SessionMemory
 from minka.core.memory.vector_memory import VectorMemory
 from minka.core.observability import trace
 from minka.core.orchestrator import coverage_check, response_profile
-from minka.core.tools.registry import ToolRegistry, resolve_repo_paths
+from minka.core.tools.registry import ToolRegistry, resolve_repo_paths, write_tool_names
 
 console = Console()
 # Avisos al dev (p.ej. tool repetida) sin mezclarse con el resultado en stdout.
@@ -732,7 +732,17 @@ class BaseAgent(ABC):
                 )
                 if not path_error:
                     seen_paths.add_args(block.name, kwargs)
-                output = path_error or tool_fn(**kwargs)
+                if path_error:
+                    output = path_error
+                elif prog is not None and block.name in write_tool_names():
+                    # La tool puede pedir aprobación por stdin: la línea de progreso se borra mientras tanto.
+                    prog.pause()
+                    try:
+                        output = tool_fn(**kwargs)
+                    finally:
+                        prog.resume()
+                else:
+                    output = tool_fn(**kwargs)
                 # Redacción antes de que el resultado viaje al modelo (core/security.py).
                 content, _ = security.redact(str(output))
                 if getattr(self.config, "DEBUG", False):

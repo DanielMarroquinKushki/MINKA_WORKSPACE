@@ -1,6 +1,46 @@
 # Cambios
 
-## 0.2.29 — pulido de /buscar
+## 0.2.30 — shell: /copiar, línea de progreso y prompt con contexto
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, router, planner, verificador,
+ApprovalGate, topes ni costos. Sin dependencias nuevas. Modo crudo, `--plain`, `--quiet`, `--json-out` y bridge
+byte-idénticos en stdout: las tres mejoras viven en el REPL con render activo.
+
+- **`/copiar`** (`core/portapapeles.py`): copia la última respuesta mostrada, o la última salida de `/buscar`, `/grep`
+  o `/leer`, sin bordes de paneles ni pie y con sus citas archivo:línea, SIEMPRE pasada por
+  `security.redact_for_screen` (nunca el texto crudo). macOS: `pbcopy` por subprocess con lista de argumentos, sin
+  shell; sin portapapeles (o si `pbcopy` falla), archivo temporal 0600 y se dice dónde quedó. Confirma con
+  "Copiado: N líneas, sin bordes". El contenido no se registra en logs ni en session_log. Está en `shell.SHORTCUTS`,
+  en `/ayuda`, en la línea de arranque y en el guard de comandos.
+- **Línea de progreso** (`core/progress.py`): ahora muestra agente · herramientas ejecutadas · segundos · "sesión $X"
+  (el gasto acumulado que el REPL ya tiene; sin cálculo nuevo, y omitido si no está). Solo con stdout y stderr TTY y
+  render activo: con `--quiet`, `--json-out`, tubería, `--plain`/`MINKA_PLAIN` o `NO_COLOR` no se muestra nada. Se borra
+  al terminar y se pausa (`pause`/`resume`) mientras corre una tool de escritura, que es la que puede pedir aprobación
+  por stdin (`base_agent._execute_tools`, con `registry.write_tool_names()`); el ApprovalGate no se toca. La
+  confirmación de costo ocurre antes de crear agentes, cuando la línea aún no existe. No cambia stdout ni `/detalle`.
+- **Prompt con contexto** (`shell.current_branches` / `shell.prompt_text`, `ReplReader.prompt`): "proyecto · rama › "
+  si todos los repos de REPOS están en la misma rama, "proyecto · ramas mixtas › " si no o si alguna no se pudo leer,
+  "proyecto › " sin repos. Se calcula con `git rev-parse --abbrev-ref HEAD` por repo (lista de argumentos, sin shell,
+  timeout 2 s) al abrir el REPL y al terminar cada respuesta. Si el cálculo falla, el prompt de siempre (`> `) sin romper
+  el REPL. Sin TTY o sin render el prompt no cambia; con `NO_COLOR` va sin color.
+- Tests (`tests/test_shell_0230.py`, datos sintéticos): `/copiar` con `pbcopy` simulado (lista de argumentos, sin shell,
+  serial sintético redactado, citas y `##` conservados, sin bordes), fallback a archivo 0600 con ruta en el mensaje
+  (sin `pbcopy` y con `pbcopy` roto), "Nada que copiar", REPL que copia la última salida de `/grep` y luego la del
+  modelo sin llamar al modelo; pausa del progreso solo en tools de escritura; ramas iguales, mixtas, repo sin git,
+  REPOS vacío, sin proyecto, git con timeout y argumentos exactos; prompt dinámico con fallback y `NO_COLOR`; REPL no
+  interactivo con el prompt de siempre. `tests/test_progress.py`: stdout en tubería, `MINKA_PLAIN`, `NO_COLOR`, formato
+  nuevo y conteo de herramientas con pausa idempotente.
+- Tests ajustados por expectativas que cambiaron: `SHORTCUTS` con `/copiar` (`test_shell_nivel2`), línea de arranque
+  (`test_sin_modelo`) y `format_line`/`enabled` (`test_progress`).
+
+### Límites
+
+- El portapapeles solo se intenta con `pbcopy`; en Linux cae directamente al archivo temporal.
+- La pausa cubre los prompts de aprobación de las cuatro tools de escritura; una tool nueva que pida stdin tendría que
+  añadirse a `_WRITE_TOOLS`.
+- La rama del prompt se refresca al terminar cada respuesta del modelo, no tras `/grep`, `/leer` o `/buscar`.
+
+## 0.2.29 — pulido de /buscar (sin etiqueta propia: se publica dentro de 0.2.30)
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60). Solo el comando `/buscar` del modo sin modelo (`core/sin_modelo.py`);
 modo crudo, stderr y bridge sin cambios. Sin dependencias nuevas.
@@ -22,7 +62,7 @@ modo crudo, stderr y bridge sin cambios. Sin dependencias nuevas.
 - El umbral 0.30 es sobre `relevance = 1 - distancia` del índice actual; con reranking activo el orden lo da el reranker
   pero el filtro sigue mirando esa relevancia vectorial.
 
-## 0.2.28 — modo sin modelo: /buscar, /grep y /leer (sin etiqueta propia: se publica dentro de 0.2.29)
+## 0.2.28 — modo sin modelo: /buscar, /grep y /leer (sin etiqueta propia: se publica dentro de 0.2.30)
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, router, planner, verificador,
 ApprovalGate, topes ni costos. Sin dependencias nuevas. Modo crudo (un pedido, `--json-out`), stderr y bridge sin cambios:
@@ -70,7 +110,7 @@ los comandos solo existen en el REPL.
   no aparecen.
 - La salida no pasa por el verificador ni por el pie de evidencia: por eso la etiqueta dice "sin verificar".
 
-## 0.2.27 — texto final sin preámbulo y conteo de nombres sin respaldo (sin etiqueta propia: se publica dentro de 0.2.28)
+## 0.2.27 — texto final sin preámbulo y conteo de nombres sin respaldo (sin etiqueta propia: se publica dentro de 0.2.30)
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS`, `MODELS`, router,
 planner, ApprovalGate, topes ni costos. Sin dependencias nuevas. Modo crudo y bridge solo cambian en lo descrito aquí.
