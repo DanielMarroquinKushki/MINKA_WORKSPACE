@@ -30,6 +30,9 @@ byte-idénticos en stdout: las tres mejoras viven en el REPL con render activo.
   REPOS vacío, sin proyecto, git con timeout y argumentos exactos; prompt dinámico con fallback y `NO_COLOR`; REPL no
   interactivo con el prompt de siempre. `tests/test_progress.py`: stdout en tubería, `MINKA_PLAIN`, `NO_COLOR`, formato
   nuevo y conteo de herramientas con pausa idempotente.
+- **Panel de topes del encabezado** (`shell.header`): la etiqueta "diario $X" pasa a "aviso diario $X (solo avisa)",
+  porque `DAILY_MAX_USD` nunca bloquea; sesión y ráfaga quedan como estaban. Solo texto: ningún valor ni lógica de
+  topes o costos cambia.
 - Tests ajustados por expectativas que cambiaron: `SHORTCUTS` con `/copiar` (`test_shell_nivel2`), línea de arranque
   (`test_sin_modelo`) y `format_line`/`enabled` (`test_progress`).
 

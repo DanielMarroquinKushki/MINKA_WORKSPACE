@@ -62,7 +62,7 @@ def header(cfg, *, version: str, repo: tuple[str, str] | None, sso_minutes: int 
     rows.add_row(
         "topes",
         f"sesión ${budget.session_max_usd():.2f} · ráfaga {budget.burst_n()} corridas a <{budget.burst_gap_seconds():g} s"
-        + (f" · diario ${daily:.2f}" if daily > 0 else ""),
+        + (f" · aviso diario ${daily:.2f} (solo avisa)" if daily > 0 else ""),
     )
     if repo:
         rows.add_row("repo (cwd)", f"{repo[0]}@{repo[1]}")
