@@ -15,7 +15,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from minka._app import APP_NAME
+from minka._app import APP_NAME, PRIVATE_ENV
 from minka.config_loader import config
 from minka.core.orchestrator.planner import _ROUTING, plan_with_router
 from minka.core.tools.git import git_tools
@@ -403,10 +403,61 @@ def small_talk_reply(request: str, agent_names: tuple[str, ...]) -> str | None:
     )
 
 
-def state_reply(request: str, session_turns: list[dict]) -> str | None:
+STATE_HEAD_RENDER = "Esta respuesta no consulta el modelo; resumen del contexto guardado:"
+STATE_NO_MODEL = "Esta respuesta no consulta el modelo"
+
+
+def _state_context_lines() -> list[str]:
+    """Modo render (0.2.31): resumen del contexto guardado con las funciones de core/ayuda.py (fecha de la
+    última sesión y "Próximo paso"), redactado para pantalla. Con MINKA_PRIVATE=1 no se lee nada y se dice."""
+    from minka.core import ayuda, security
+    from minka.core.memory.live_context import load_live_context
+
+    if getattr(config, "PRIVATE_MODE", False):
+        return [f"{STATE_NO_MODEL}; modo privado ({PRIVATE_ENV}=1): no se lee el contexto guardado."]
+    project = getattr(config, "ACTIVE_PROJECT", None)
+    if not project:
+        return [f"{STATE_NO_MODEL}; no hay proyecto activo ni contexto guardado. {ayuda.NO_PROJECT}"]
+    live = load_live_context(config, project)
+    live_text = getattr(live, "text", "") or ""
+    since = ayuda.last_session_date(config, project)
+    steps = ayuda.next_step(live_text)
+    if not (since or live_text.strip() or ayuda.knowledge_present(config, project)):
+        return [
+            f"{STATE_NO_MODEL}; no hay contexto guardado para {project}: "
+            f"empieza con `{APP_NAME} knowledge init --project {project}`."
+        ]
+    lines = [STATE_HEAD_RENDER, f"  Última sesión registrada: {since or 'sin session_log'}"]
+    if steps:
+        lines.append("  Próximo paso:")
+        lines.extend(f"    {s}" for s in steps)
+    else:
+        lines.append("  Próximo paso: sin sección en el contexto vivo (active-context/<proyecto>.md).")
+    return [security.redact_for_screen(ayuda.plain(ln))[0] for ln in lines]
+
+
+def state_reply(request: str, session_turns: list[dict], render: bool | None = None) -> str | None:
+    """Respuesta fija de "estado de la sesión" ($0, sin agente). En modo render (config.RENDER_ACTIVE, que
+    main fija solo con TTY y sin --plain/--quiet/--json-out/bridge) antepone el resumen del contexto guardado;
+    en modo crudo el texto es byte-idéntico al de siempre."""
     text = _normalize(request)
     if not any(re.search(p, text) for p in _STATE_PHRASES):
         return None
+    if render is None:
+        render = bool(getattr(config, "RENDER_ACTIVE", False))
+    if render:
+        from minka.core import security
+
+        lines = _state_context_lines()
+        if not session_turns:
+            lines.append("En esta sesión no hay turnos todavía: pídeme una tarea concreta.")
+        else:
+            lines.append("En esta sesión:")
+            for i, turn in enumerate(session_turns, 1):
+                agents = " → ".join(_short(a) for a in turn.get("agents", [])) or "sin agente"
+                request_shown = security.redact_for_screen(turn.get("request", "")[:80])[0]
+                lines.append(f"  {i}. {request_shown} → {agents}")
+        return "\n".join(lines)
     head = f"No tengo contexto del proyecto cargado (eso vive fuera de {APP_NAME})."
     if not session_turns:
         return f"{head} En esta sesión no hay turnos todavía: pídeme una tarea concreta."

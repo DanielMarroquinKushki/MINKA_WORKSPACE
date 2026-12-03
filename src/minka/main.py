@@ -1125,6 +1125,9 @@ def main(
     # Flags de runtime que leen los agentes (avisos en stderr, progreso en TTY).
     config.QUIET = quiet
     config.PROGRESS_ENABLED = json_out is None and not plain  # la línea de progreso solo con render
+    # Modo render (TTY sin --plain/--quiet/--json-out/bridge): la respuesta fija de estado de la sesión
+    # (router.state_reply) antepone el resumen del contexto guardado; en crudo queda byte-idéntica.
+    config.RENDER_ACTIVE = render.should_render(quiet=quiet, json_out=json_out is not None, plain=plain)
     if trace:
         config.TRACE_ENABLED = True
 

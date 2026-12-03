@@ -1,5 +1,29 @@
 # Cambios
 
+## 0.2.31 — estado de la sesión con el contexto guardado
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, planner, verificador,
+ApprovalGate, topes ni costos; las reglas de enrutamiento tampoco: la pregunta de estado ("qué hicimos", "dónde
+quedamos", "resumen de la sesión"…) sigue resolviéndose sin agente, sin modelo y a $0.00. Sin dependencias nuevas.
+
+- **Respuesta fija de estado** (`router.state_reply`): en modo render empieza con "Esta respuesta no consulta el
+  modelo; resumen del contexto guardado:" seguido de la fecha de la última sesión registrada y la sección "Próximo
+  paso" del contexto vivo, reutilizando `ayuda.last_session_date`, `ayuda.next_step` y `ayuda.plain`, todo pasado por
+  `security.redact_for_screen` (también los pedidos de los turnos listados). Sin contexto guardado lo dice y sugiere
+  `minka knowledge init --project <p>`; sin proyecto activo, la línea de `/ayuda`; con `MINKA_PRIVATE=1` no lee nada y
+  lo dice.
+- **Modo crudo, `--plain`, `--quiet`, `--json-out` y bridge**: byte-idénticos a 0.2.30 (incluida la frase "No tengo
+  contexto del proyecto cargado"). El modo lo fija `main` en `config.RENDER_ACTIVE` con `render.should_render`, igual
+  que el resto de la presentación.
+- Tests (`tests/test_estado_sesion.py`, proyecto sintético): con contexto (fecha y próximo paso, con y sin turnos),
+  sin contexto, sin proyecto, modo privado, modo crudo byte-idéntico (sin turnos, con turnos, forzado y por
+  `RENDER_ACTIVE`), y que un serial, un BIN y un trace sintéticos del contexto o del pedido salgan redactados.
+
+### Límites
+
+- El resumen depende del contexto vivo y del session_log del proyecto: sin "## Próximo paso" en `active-context/<p>.md`
+  se dice que no hay sección, no se inventa.
+
 ## 0.2.30 — shell: /copiar, línea de progreso y prompt con contexto
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, router, planner, verificador,
