@@ -1,5 +1,37 @@
 # Cambios
 
+## 0.2.27 — texto final sin preámbulo y conteo de nombres sin respaldo
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS`, `MODELS`, router,
+planner, ApprovalGate, topes ni costos. Sin dependencias nuevas. Modo crudo y bridge solo cambian en lo descrito aquí.
+
+- **Texto final del agente** (`base_agent._extract_text`): si la respuesta trae varios bloques de texto, los anteriores
+  al último se descartan SOLO cuando son un preámbulo corto ("Tengo evidencia suficiente.", "Claro: …"): juntos miden
+  menos de `PREAMBLE_MAX_CHARS` (200), no traen cabeceras Markdown ni citas archivo:línea, y el último bloque los supera
+  `PREAMBLE_RATIO` (3) veces. En cualquier otro caso se unen con espacio como hasta ahora. Aplica a las dos salidas del
+  bucle (fin normal y vueltas agotadas); `_interrupted` sigue uniendo los textos parciales. Como el recorte ocurre en el
+  agente, verificador, memoria, citas y evals ven el mismo texto.
+- **Conteo de "sin respaldo"** (`claim_check`): `identifiers_unsupported` es el número de nombres distintos sin respaldo
+  (clave sin `()`, lista nueva `ClaimResult.unsupported_identifiers`), no de menciones: dos nombres repetidos en dos
+  líneas dan 2, no 4. La marca `⚠ sin respaldo` por línea, `unsupported_tokens`, los números, plazos, bloques y riesgos
+  no cambian. El orquestador sigue sumando `ClaimResult.unsupported` por paso, que ya lleva el conteo por nombre; el
+  `claims_unsupported` del registro de corrida y de `minka stats` baja en respuestas que repiten un nombre.
+- Tests (`tests/test_preambulo_y_conteo.py`, datos sintéticos): preámbulo corto + respuesta, varios bloques cortos
+  previos, dos bloques largos (se unen), bloque único, preámbulo con cita o cabecera (se une), sin la proporción mínima
+  (se une), bloques vacíos, `run` entrega solo la respuesta, `_interrupted` intacto; conteo de 2 nombres repetidos = 2,
+  menciones comprobadas sin cambio, y la suma en `last_claims` del orquestador. Los tests existentes con un solo bloque
+  de texto (`test_lote3_verificador`, `test_explore_profile`) no necesitaron cambios.
+
+### Límites
+
+- El preámbulo se detecta por forma, no por sentido: un bloque previo corto que sí aporte (p. ej. una aclaración sin
+  cita) se pierde si el último bloque lo triplica. El modelo rara vez separa en bloques una respuesta útil, pero puede.
+- Un preámbulo con cita, cabecera o de 200 caracteres o más se sigue uniendo: el recuadro puede mostrar texto intermedio
+  en esos casos.
+- El conteo por nombre es por paso del plan: el mismo nombre en dos pasos suma 2 en `last_claims`.
+- Los evals del set de oro (antes/después) no se corrieron en esta versión: cuestan tokens; queda pendiente medir el
+  movimiento de los contadores de citas y "sin respaldo" con una pasada por estado.
+
 ## 0.2.26 — redacción de seriales y pulido de /ayuda
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS`, `MODELS`, router,

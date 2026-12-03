@@ -156,6 +156,8 @@ class ClaimResult:
     context_dates: int = 0  # fechas/ADR respaldados por session_log o decisions_log
     context_stale: int = 0  # de esos, con más de CONTEXT_STALE_DAYS
     unsupported_tokens: list[str] = field(default_factory=list)
+    # Nombres distintos sin respaldo (sin `()`): identifiers_unsupported es su tamaño, no las menciones.
+    unsupported_identifiers: list[str] = field(default_factory=list)
 
     @property
     def checked(self) -> int:
@@ -632,7 +634,9 @@ def _annotate_line(line: str, evidence: Evidence, result: ClaimResult, today: st
         tail = re.split(r"[./:]", core)[-1]
         kind = evidence.support(core) or (evidence.support(tail) if tail != core else None)
         if kind is None:
-            result.identifiers_unsupported += 1
+            if core not in result.unsupported_identifiers:
+                result.unsupported_identifiers.append(core)
+            result.identifiers_unsupported = len(result.unsupported_identifiers)
             missing.append(token)
         elif kind == SUPPORT_DOC:
             doc_only.append(token)

@@ -15,6 +15,7 @@ Correcciones frente al prompt original:
 import hashlib
 import json
 import os
+import re
 import sys
 from abc import ABC, abstractmethod
 from collections import Counter
@@ -125,6 +126,12 @@ FINAL_TURN_BLOCK = (
 ITERATIONS_EXHAUSTED = "Máximo de iteraciones alcanzado sin respuesta final."
 INTERRUPTED_PREFIX = "⚠ corrida interrumpida:"
 EMPTY_RESPONSE = "⚠ el modelo no devolvió texto"
+# Preámbulo del modelo antes de la respuesta final ("Tengo evidencia suficiente."): se descarta solo si
+# los bloques previos son cortos, sin cabeceras ni citas, y el último los supera por este factor.
+PREAMBLE_MAX_CHARS = 200
+PREAMBLE_RATIO = 3
+_PREAMBLE_CITATION_RE = re.compile(r"[\w./-]+\.\w{1,5}:\d+")
+_PREAMBLE_HEADING_RE = re.compile(r"^\s*#", re.M)
 # Códigos de botocore que significan credenciales/sesión, no servicio.
 _CREDENTIAL_CODES = {"UnauthorizedException", "ExpiredToken", "ExpiredTokenException", "AccessDeniedException",
                      "UnrecognizedClientException", "InvalidSignatureException"}
@@ -204,6 +211,20 @@ def _tool_log_entry(name: str, args: dict, blocked: bool = False) -> dict:
         entry["blocked"] = True
     return entry
 
+
+
+def _is_short_preamble(previous: list[str], last: str) -> bool:
+    """True si los bloques de texto previos al último son un preámbulo corto del modelo ("Tengo
+    evidencia suficiente.", "Claro: …") que no aporta a la respuesta: juntos miden menos de
+    PREAMBLE_MAX_CHARS, no traen cabeceras Markdown ni citas archivo:línea, y el último bloque los
+    supera PREAMBLE_RATIO veces. En cualquier otro caso los bloques se unen como siempre."""
+    head = " ".join(t.strip() for t in previous if t and t.strip())
+    tail = (last or "").strip()
+    if not head or not tail or len(head) >= PREAMBLE_MAX_CHARS:
+        return False
+    if _PREAMBLE_HEADING_RE.search(head) or _PREAMBLE_CITATION_RE.search(head):
+        return False
+    return len(tail) >= PREAMBLE_RATIO * len(head)
 
 class BaseAgent(ABC):
     def __init__(self, name: str):
@@ -719,7 +740,10 @@ class BaseAgent(ABC):
             sec["redacted"][kind] = sec["redacted"].get(kind, 0) + n
 
     def _extract_text(self, response) -> str:
-        return " ".join(b.text for b in response.content if hasattr(b, "text")).strip()
+        texts = [b.text for b in response.content if hasattr(b, "text")]
+        if _is_short_preamble(texts[:-1], texts[-1] if texts else ""):
+            return texts[-1].strip()
+        return " ".join(texts).strip()
 
     def _log(self, task: str, result: str) -> None:
         """Registra la ejecución en output/logs/ (JSONL). No falla si no puede."""
