@@ -1,33 +1,109 @@
 # Cambios
 
-## 0.2.27 — texto final sin preámbulo y conteo de nombres sin respaldo
+## 0.2.29 — pulido de /buscar
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60). Solo el comando `/buscar` del modo sin modelo (`core/sin_modelo.py`);
+modo crudo, stderr y bridge sin cambios. Sin dependencias nuevas.
+
+- **Rutas cortas**: el índice guarda rutas absolutas; `/buscar` las muestra como `alias/ruta` según `REPOS` (la ruta
+  tal cual o resuelta, así que los symlinks de `repos/` también encajan) y los documentos como `knowledge/...` desde ese
+  componente. Lo que no encaja en nada se muestra tal cual.
+- **Filtro de ruido**: se descartan los resultados con relevancia menor a 0.30 (`MIN_RELEVANCE`; sin relevancia se
+  conservan) y las entradas "Auto-guardado por inactividad" del session_log (`SKIP_TITLE`, sin distinguir mayúsculas).
+  Si en una colección no queda nada: "sin resultados relevantes"; si no queda nada en ninguna, además la sugerencia de
+  `/grep <patrón> [repo]`.
+- Tests (`tests/test_sin_modelo.py`, datos sintéticos): alias corto para dos repos, knowledge relativo, ninguna ruta
+  absoluta en la salida; descarte por relevancia 0.29 y por título automático con la sugerencia; umbral 0.30 justo,
+  relevancia ausente y sección normal del session_log conservadas; `_short_path` con symlink en ambos sentidos, raíz del
+  repo, knowledge y ruta sin coincidencia.
+
+### Límites
+
+- El umbral 0.30 es sobre `relevance = 1 - distancia` del índice actual; con reranking activo el orden lo da el reranker
+  pero el filtro sigue mirando esa relevancia vectorial.
+
+## 0.2.28 — modo sin modelo: /buscar, /grep y /leer (sin etiqueta propia: se publica dentro de 0.2.29)
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, router, planner, verificador,
+ApprovalGate, topes ni costos. Sin dependencias nuevas. Modo crudo (un pedido, `--json-out`), stderr y bridge sin cambios:
+los comandos solo existen en el REPL.
+
+- **Tres comandos de solo lectura a coste cero** (`core/sin_modelo.py`), sin llamar al modelo: `/buscar <texto>`
+  (semantic_search sobre `codebase` y `knowledge_docs`, archivo:línea · nombre · repo · relevancia), `/grep <patrón> [repo]`
+  (grep_code en un repo o en todos, con cabecera `## alias` cuando son varios) y `/leer repo/ruta[:ini-fin]` (read_file
+  con rango opcional). Llaman `ToolRegistry.get(nombre)` directo. Fuera de alcance: write_file, apply_diff,
+  commit_change, create_branch, detect_risks y map_dependencies.
+- **Guards replicados** de `BaseAgent._execute_tools`, en el mismo orden: `resolve_repo_paths` (alias de REPOS y raíces
+  permitidas; rechaza rutas fuera de los repos y archivos de `EXCLUDE_PATTERNS`), `security.redact` sobre la salida y
+  después `security.redact_for_screen`. La ruta real del repo se muestra como `alias/`. Salida acotada a 60 líneas o
+  4000 caracteres con "… (recortado)". Debajo, la etiqueta `sin modelo · $0.00 · sin verificar`. Nunca lanzan: todo
+  error vuelve como texto "ERROR: …". No pasan por `budget`, no suman turnos ni gasto.
+- **`/buscar` sin índice**: RAG apagado, chromadb ausente (extra `[rag]`) o índice vacío dan un mensaje con la causa y
+  sugieren `/grep <patrón> [repo]`, sin excepción.
+- **Registro**: con `TRACE_ENABLED`, un evento `tool` (agente `repl`) en una traza `local-<id>` con nombre, conteos y
+  ms; con `MINKA_PRIVATE=1` el argumento va solo como longitud, nunca la consulta ni el texto. Sin trace, nada en disco.
+- **REPL**: los comandos entran en la cadena antes de "Comando desconocido" (que ahora los lista), en la línea de arranque,
+  en `shell.SHORTCUTS` y en `/ayuda`. El dibujo cae a `print` simple si la consola falla (`render.RENDER_ERRORS`).
+- **Paneles con títulos "a la manera del modelo"** (`render.split_sections`): además de `##`/`###`, una línea que sea
+  solo `N) **texto**`, `N. **texto**` o `**texto**` (con ":" opcional, hasta 60 caracteres) abre una sección, con el
+  título sin número ni negritas, solo cuando hay al menos dos de esas líneas fuera de bloques de código. Antes la
+  respuesta caía en un único panel y Rich fundía el título numerado con su párrafo ("1 Conclusión El bug…"). Con `##`
+  todo sigue igual; modo crudo intacto. Causa observada: el perfil enumera las secciones como "1) Conclusión" y el
+  modelo a veces las escribe así en vez de con `##`.
+- Tests (`tests/test_render_paneles.py`): el texto de la corrida de las 11:10 da cuatro paneles (resumen, Conclusión,
+  Hallazgos clave, Riesgos), las variantes `N.`/`**texto:**`/`**texto**:`, la misma respuesta con `##` igual que hoy,
+  una lista numerada de viñetas largas, una negrita aislada, negritas dentro de un fence y un título de más de 60
+  caracteres no se parten.
+- Tests ajustados por expectativas que cambiaron: `test_shell_nivel2` (la barra incluye los tres comandos) y la línea de
+  arranque conserva el orden "…/bien, /mal, salir" con los comandos nuevos antes.
+- Tests (`tests/test_sin_modelo.py`, repo sintético): los tres comandos, alias, todos los repos, ruta fuera de REPOS y
+  `..` rechazadas, `.env` excluido, serial sintético redactado en `/grep` y `/leer`, recorte por líneas y por caracteres,
+  `/buscar` sin RAG, sin chromadb, con índice vacío y con error, formato de resultados, traza con argumento y en privado
+  solo conteos, nunca lanza, REPL sin llamadas al modelo ni turnos, caída del dibujo, atajos y `/ayuda`, y el modo crudo
+  de un pedido con `--plain` no intercepta la barra.
+
+### Límites
+
+- `/buscar` depende del índice existente: en un proyecto con solo `.go` indexado, `knowledge_docs` responde "índice vacío"
+  hasta correr `--index-knowledge`; con `MINKA_PRIVATE=1` el índice omite `knowledge/team/`.
+- `/grep` usa el glob del stack del proyecto (`*.go` por defecto) y no la pasada fuera del stack de find_usages: los `.yml`
+  no aparecen.
+- La salida no pasa por el verificador ni por el pie de evidencia: por eso la etiqueta dice "sin verificar".
+
+## 0.2.27 — texto final sin preámbulo y conteo de nombres sin respaldo (sin etiqueta propia: se publica dentro de 0.2.28)
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, `AGENT_TOOLS`, `MODELS`, router,
 planner, ApprovalGate, topes ni costos. Sin dependencias nuevas. Modo crudo y bridge solo cambian en lo descrito aquí.
 
-- **Texto final del agente** (`base_agent._extract_text`): si la respuesta trae varios bloques de texto, los anteriores
-  al último se descartan SOLO cuando son un preámbulo corto ("Tengo evidencia suficiente.", "Claro: …"): juntos miden
-  menos de `PREAMBLE_MAX_CHARS` (200), no traen cabeceras Markdown ni citas archivo:línea, y el último bloque los supera
-  `PREAMBLE_RATIO` (3) veces. En cualquier otro caso se unen con espacio como hasta ahora. Aplica a las dos salidas del
-  bucle (fin normal y vueltas agotadas); `_interrupted` sigue uniendo los textos parciales. Como el recorte ocurre en el
-  agente, verificador, memoria, citas y evals ven el mismo texto.
+- **Texto final del agente** (`base_agent._extract_text`): se quita el preámbulo del modelo ("Tengo evidencia
+  suficiente.", "Claro: …", unos 250-350 caracteres, en el mismo bloque que la respuesta o en un bloque previo). (1) Si hay
+  una línea de solo guiones (`---`) y lo anterior mide menos de `PREAMBLE_MAX_CHARS` (600) sin cabeceras (`#`, `1)`), se
+  descarta lo anterior y la línea. (2) Si no hay `---`, se descarta el primer párrafo solo si mide menos de 600, no trae
+  cabeceras ni citas archivo:línea, termina en una frase de la lista cerrada `PREAMBLE_PHRASES` ("Tengo evidencia
+  suficiente", "Tengo suficiente evidencia", "Tengo lo necesario", "Con esto tengo", "Tengo todo lo necesario") y queda al
+  menos un párrafo después. (3) En cualquier otro caso el texto se une con espacio como hasta ahora; si el recorte falla,
+  también. Aplica a las dos salidas del bucle (fin normal y vueltas agotadas); `_interrupted` sigue uniendo los textos
+  parciales. Como el recorte ocurre en el agente, verificador, memoria, citas y evals ven el mismo texto.
 - **Conteo de "sin respaldo"** (`claim_check`): `identifiers_unsupported` es el número de nombres distintos sin respaldo
   (clave sin `()`, lista nueva `ClaimResult.unsupported_identifiers`), no de menciones: dos nombres repetidos en dos
   líneas dan 2, no 4. La marca `⚠ sin respaldo` por línea, `unsupported_tokens`, los números, plazos, bloques y riesgos
   no cambian. El orquestador sigue sumando `ClaimResult.unsupported` por paso, que ya lleva el conteo por nombre; el
   `claims_unsupported` del registro de corrida y de `minka stats` baja en respuestas que repiten un nombre.
-- Tests (`tests/test_preambulo_y_conteo.py`, datos sintéticos): preámbulo corto + respuesta, varios bloques cortos
-  previos, dos bloques largos (se unen), bloque único, preámbulo con cita o cabecera (se une), sin la proporción mínima
-  (se une), bloques vacíos, `run` entrega solo la respuesta, `_interrupted` intacto; conteo de 2 nombres repetidos = 2,
+- Tests (`tests/test_preambulo_y_conteo.py`, datos sintéticos): preámbulo de ~300 caracteres con `---` en el mismo
+  bloque (con y sin líneas en blanco, más de tres guiones), preámbulo por frase de cierre (las cinco frases, con cola y
+  sin ella), preámbulo en bloque previo no proporcional, respuestas legítimas con `---` más adelante (más de 600
+  caracteres antes, con `##` o con `1)`) o con "Tengo evidencia" en medio del párrafo o con cita que NO se recortan,
+  sin segundo párrafo o preámbulo de 600+ (se conserva), bloque único y dos bloques largos (se unen), fallo del recorte
+  cae al texto unido, `run` entrega solo la respuesta, `_interrupted` intacto; conteo de 2 nombres repetidos = 2,
   menciones comprobadas sin cambio, y la suma en `last_claims` del orquestador. Los tests existentes con un solo bloque
   de texto (`test_lote3_verificador`, `test_explore_profile`) no necesitaron cambios.
 
 ### Límites
 
-- El preámbulo se detecta por forma, no por sentido: un bloque previo corto que sí aporte (p. ej. una aclaración sin
-  cita) se pierde si el último bloque lo triplica. El modelo rara vez separa en bloques una respuesta útil, pero puede.
-- Un preámbulo con cita, cabecera o de 200 caracteres o más se sigue uniendo: el recuadro puede mostrar texto intermedio
-  en esos casos.
+- El preámbulo se detecta por forma, no por sentido: un primer párrafo corto que termine justo en una de las cinco
+  frases, o un `---` con menos de 600 caracteres sin cabeceras por delante, se descarta aunque aportara (la cita
+  archivo:línea lo protege solo en la regla 2). Un preámbulo con otra frase de cierre, con cabecera, con cita o de 600
+  caracteres o más se sigue uniendo: el recuadro puede mostrar texto intermedio en esos casos.
 - El conteo por nombre es por paso del plan: el mismo nombre en dos pasos suma 2 en `last_claims`.
 - Los evals del set de oro (antes/después) no se corrieron en esta versión: cuestan tokens; queda pendiente medir el
   movimiento de los contadores de citas y "sin respaldo" con una pasada por estado.

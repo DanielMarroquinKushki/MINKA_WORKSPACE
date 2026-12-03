@@ -104,6 +104,12 @@ _MARK_STYLES: tuple[tuple[re.Pattern, str], ...] = (
 _SECTION_RE = re.compile(r"^(#{2,3})\s+(.+?)\s*#*\s*$")
 _H1_RE = re.compile(r"^#\s+(.+?)\s*#*\s*$")
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
+# Título "a la manera del modelo" (0.2.28): una línea que es solo `N) **texto**`, `N. **texto**` o `**texto**`, con ":"
+# opcional, de hasta BOLD_TITLE_MAX_CHARS. Cuenta como sección solo si hay al menos BOLD_TITLE_MIN en el texto (fuera de
+# bloques de código): una negrita aislada o una lista de viñetas largas no se parten.
+_BOLD_TITLE_RE = re.compile(r"^\s*(?:\d+[.)]\s+)?\*\*([^*\n]+?)\*\*\s*:?\s*$")
+BOLD_TITLE_MAX_CHARS = 60
+BOLD_TITLE_MIN = 2
 
 
 def _style_for(item) -> str:
@@ -180,12 +186,32 @@ class ColorMarkdown(PlainMarkdown):
         self.citation_styles = styles
 
 
+def _bold_title(line: str) -> str | None:
+    """Texto del título si la línea es solo un título numerado/en negrita (ver _BOLD_TITLE_RE); si no, None."""
+    if len(line.strip()) > BOLD_TITLE_MAX_CHARS:
+        return None
+    m = _BOLD_TITLE_RE.match(line)
+    return m.group(1).strip().rstrip(":").strip() or None if m else None
+
+
+def _bold_titles_outside_fences(text: str) -> int:
+    in_fence, n = False, 0
+    for line in text.split("\n"):
+        if _FENCE_RE.match(line):
+            in_fence = not in_fence
+        elif not in_fence and _bold_title(line):
+            n += 1
+    return n
+
+
 def split_sections(text: str) -> tuple[str | None, list[tuple[str | None, str]]]:
     """(h1, [(título, cuerpo)]): corta por `##`/`###` fuera de bloques ```; un `# h1` inicial sale
-    aparte. Sin encabezados de sección, una sola entrada sin título."""
+    aparte. También por títulos `N) **texto**` / `**texto**` cuando hay al menos BOLD_TITLE_MIN (el
+    título se muestra sin número ni negritas). Sin encabezados de sección, una sola entrada sin título."""
     h1: str | None = None
     sections: list[tuple[str | None, list[str]]] = [(None, [])]
     in_fence = False
+    bold_ok = _bold_titles_outside_fences(text) >= BOLD_TITLE_MIN
     for i, line in enumerate(text.split("\n")):
         if _FENCE_RE.match(line):
             in_fence = not in_fence
@@ -199,6 +225,11 @@ def split_sections(text: str) -> tuple[str | None, list[tuple[str | None, str]]]
             if m:
                 sections.append((m.group(2), []))
                 continue
+            if bold_ok:
+                title = _bold_title(line)
+                if title:
+                    sections.append((title, []))
+                    continue
         sections[-1][1].append(line)
     out = [(title, "\n".join(body).strip("\n")) for title, body in sections]
     if len(out) > 1:

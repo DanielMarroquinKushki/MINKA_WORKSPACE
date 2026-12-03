@@ -52,7 +52,7 @@ from typer.core import TyperGroup
 
 from minka._app import APP_NAME, PLAIN_ENV, QUIET_ENV, SOURCE_ENV
 from minka.config_loader import config
-from minka.core import metrics, render, trace_log
+from minka.core import metrics, render, sin_modelo, trace_log
 from minka.core.orchestrator import budget, router
 
 
@@ -402,6 +402,19 @@ def _print_status_nivel2(turns: int, session_usd: float = 0.0, branches: str = "
 
 
 AYUDA_FALLBACK = "/ayuda no disponible ahora; prueba /status."
+
+
+def _run_local_command(line: str) -> None:
+    """/buscar, /grep y /leer (core/sin_modelo.py): herramientas locales sin modelo. Texto plano ya redactado y
+    recortado, más la etiqueta de coste cero; si el dibujo falla, print simple."""
+    result = sin_modelo.run(line, config)
+    try:
+        console.print(result.text, markup=False, highlight=False, soft_wrap=True)
+        console.print(sin_modelo.LABEL, markup=False, highlight=False, style="dim")
+    except Exception as exc:  # noqa: BLE001 — caída segura
+        render.note_render_error("local", exc)
+        print(result.text)
+        print(sin_modelo.LABEL)
 
 
 def _print_ayuda(orchestrator) -> None:
@@ -1179,7 +1192,9 @@ def main(
         keys = " Enter envía; Alt+Enter, salto de línea." if reader.tty else ""
         # Dos líneas desde la columna 0: la segunda ya no nace del corte por ancho de una sola línea larga.
         console.print(f"[dim]Escribe tu pedido en español.{keys}[/dim]")
-        console.print("[dim]Comandos: /ayuda, /status, /clear, /detalle, /blame, /bien, /mal, salir.[/dim]\n")
+        console.print(
+            "[dim]Comandos: /ayuda, /status, /clear, /detalle, /blame, /buscar, /grep, /leer, /bien, /mal, salir.[/dim]\n"
+        )
         try:
             while True:
                 # Texto ya expandido: la memoria y el router nunca ven el marcador del pegado.
@@ -1218,9 +1233,13 @@ def main(
                 if low == "/ayuda":
                     _print_ayuda(orchestrator)
                     continue
+                if sin_modelo.is_local_command(user_input):
+                    _run_local_command(user_input)  # coste cero: no va al modelo ni suma turnos
+                    continue
                 if low.startswith("/"):
                     console.print(
-                        "[yellow]Comando desconocido. Disponibles: /ayuda, /status, /clear, /detalle, /blame, /bien, /mal, salir.[/yellow]"
+                        "[yellow]Comando desconocido. Disponibles: /ayuda, /status, /clear, /detalle, /blame, "
+                        "/buscar, /grep, /leer, /bien, /mal, salir.[/yellow]"
                     )
                     continue
                 if is_shell_command(user_input, getattr(config, "REPOS", {}) or {}):

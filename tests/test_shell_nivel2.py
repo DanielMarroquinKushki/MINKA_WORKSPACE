@@ -58,8 +58,8 @@ def test_pegado_multilinea_y_alt_enter_siguen_funcionando_con_barra():
 
 def test_toolbar_text_contenido_y_recorte_en_terminal_angosta():
     text = shell.toolbar_text(project="demo", repo=("motor", "main"), turns=1, session_usd=0.1234, ceiling=5.0, width=200)
-    assert text == "demo · motor@main · 1 turno · $0.12/$5.00 · /ayuda /status /detalle /bien /mal"
-    assert shell.toolbar_text(project=None, repo=None, turns=2, session_usd=0, ceiling=0, width=200) == "sin proyecto · 2 turnos · $0.00/∞ · /ayuda /status /detalle /bien /mal"
+    assert text == "demo · motor@main · 1 turno · $0.12/$5.00 · /ayuda /status /detalle /bien /mal /buscar /grep /leer"
+    assert shell.toolbar_text(project=None, repo=None, turns=2, session_usd=0, ceiling=0, width=200) == "sin proyecto · 2 turnos · $0.00/∞ · /ayuda /status /detalle /bien /mal /buscar /grep /leer"
     angosto = shell.toolbar_text(project="demo", repo=("motor", "main"), turns=1, session_usd=0.1, ceiling=5.0, width=30)
     assert len(angosto) == 30 and angosto.endswith("…")
     assert shell.fit("corto", 10) == "corto" and shell.fit("x" * 50, 5) == "x" * 50  # ancho mínimo: no se recorta

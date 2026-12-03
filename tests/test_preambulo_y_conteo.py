@@ -32,44 +32,86 @@ def _extract(*texts: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# B. _extract_text
+# B. _extract_text: preámbulo con "---", preámbulo por frase de cierre, y respuestas legítimas intactas
 # ---------------------------------------------------------------------------
 
-
-def test_preambulo_corto_mas_respuesta_devuelve_solo_la_respuesta():
-    assert _extract(PREAMBULO, RESPUESTA) == RESPUESTA
-    assert _extract("Claro:", "Voy a revisarlo.", RESPUESTA) == RESPUESTA  # varios bloques cortos previos
-
-
-def test_dos_bloques_largos_se_unen_como_antes():
-    largo_a = "Primera parte de la respuesta con detalle. " * 6
-    largo_b = "Segunda parte con más detalle. " * 6
-    assert _extract(largo_a, largo_b) == " ".join([largo_a, largo_b]).strip()
+PREAMBULO_LARGO = (
+    "Claro: voy a revisar cómo se resuelve el token en el gateway, qué capas intervienen y dónde se cachea. "
+    "Revisé el servicio, el proveedor de token, el cliente HTTP y las pruebas asociadas para confirmar el flujo "
+    "de punta a punta y descartar reintentos ocultos. Tengo suficiente evidencia para confirmar el comportamiento."
+)
+RESPUESTA_LARGA = RESPUESTA + "\n\nRiesgos\n- Ninguno observado en esta corrida."
 
 
-def test_bloque_unico_sin_cambio():
+def test_preambulo_de_300_caracteres_con_guiones_en_el_mismo_bloque():
+    assert 250 <= len(PREAMBULO_LARGO) <= 350
+    assert _extract(f"{PREAMBULO_LARGO}\n---\n{RESPUESTA}") == RESPUESTA
+    assert _extract(f"{PREAMBULO_LARGO}\n\n---\n\n{RESPUESTA}") == RESPUESTA  # con líneas en blanco
+    assert _extract(f"{PREAMBULO}\n-----\n{RESPUESTA}") == RESPUESTA  # más de tres guiones
+
+
+def test_preambulo_por_frase_de_cierre_sin_guiones():
+    assert _extract(f"{PREAMBULO_LARGO}\n\n{RESPUESTA}") == RESPUESTA
+    assert _extract(f"{PREAMBULO}\n\n{RESPUESTA}") == RESPUESTA
+    for frase in ("Tengo lo necesario.", "Con esto tengo lo necesario para responder:", "Tengo todo lo necesario",
+                  "tengo evidencia suficiente para confirmar el flujo…"):
+        assert _extract(f"Revisé el gateway y el proveedor. {frase}\n\n{RESPUESTA}") == RESPUESTA, frase
+
+
+def test_preambulo_en_bloque_previo_no_proporcional():
+    assert _extract(PREAMBULO_LARGO, RESPUESTA) == RESPUESTA  # bloque previo más largo que la respuesta
+    assert _extract(f"{PREAMBULO_LARGO}\n---", RESPUESTA) == RESPUESTA  # los guiones cierran el bloque previo
+    assert _extract(PREAMBULO, RESPUESTA_LARGA) == RESPUESTA_LARGA
+
+
+def test_respuesta_legitima_con_guiones_mas_adelante_no_se_recorta():
+    cuerpo = "Hallazgos clave\n" + "\n".join(f"- Hallazgo {i} con detalle suficiente para la lectura." for i in range(12))
+    texto = f"Conclusión: el token se resuelve en el proveedor.\n\n{cuerpo}\n\n---\n\nRiesgos\n- Ninguno."
+    assert len(texto.split("\n---\n")[0]) >= base_agent.PREAMBLE_MAX_CHARS
+    assert _extract(texto) == texto
+    con_cabecera = "## Conclusión\nEl token se resuelve en el proveedor.\n\n---\n\n## Riesgos\n- Ninguno."
+    assert _extract(con_cabecera) == con_cabecera
+    numerada = "1) Resolver el token.\n2) Cachearlo.\n---\nNotas finales."
+    assert _extract(numerada) == numerada
+
+
+def test_respuesta_legitima_con_tengo_evidencia_en_medio_del_parrafo_no_se_recorta():
+    texto = ("Tengo evidencia suficiente de que el token se cachea. El TTL, sin embargo, no está en el código "
+             "que leí.\n\nHallazgos clave\n- El TTL llega por configuración.")
+    assert _extract(texto) == texto  # la frase va en medio del párrafo, no lo cierra
+    en_medio = f"Revisé el gateway (tengo evidencia suficiente) y el proveedor del token.\n\n{RESPUESTA}"
+    assert _extract(en_medio) == en_medio
+    con_cita = f"Tengo evidencia suficiente para afirmar que se resuelve en pos/token.go:2.\n\n{RESPUESTA}"
+    assert _extract(con_cita) == con_cita  # el párrafo trae una cita: es contenido, no preámbulo
+
+
+def test_sin_segundo_parrafo_o_demasiado_largo_se_conserva():
+    assert _extract(PREAMBULO) == PREAMBULO  # solo el preámbulo: no hay nada después
+    assert _extract(f"{PREAMBULO_LARGO}\n\n   ") == PREAMBULO_LARGO
+    muy_largo = ("Revisé muchas cosas con detalle. " * 20) + "Tengo evidencia suficiente."
+    assert len(muy_largo) >= base_agent.PREAMBLE_MAX_CHARS
+    texto = f"{muy_largo}\n\n{RESPUESTA}"
+    assert _extract(texto) == texto
+    assert _extract(f"{muy_largo}\n---\n{RESPUESTA}") == f"{muy_largo}\n---\n{RESPUESTA}"
+
+
+def test_bloque_unico_y_bloques_largos_sin_cambio():
     assert _extract(RESPUESTA) == RESPUESTA
     assert _extract("  corto  ") == "corto"
     assert _extract() == ""
-
-
-def test_preambulo_con_cita_o_cabecera_no_se_descarta():
-    con_cita = "Lo vi en pos/token.go:2."
-    assert _extract(con_cita, RESPUESTA) == f"{con_cita} {RESPUESTA}"
-    con_cabecera = "## Resumen"
-    assert _extract(con_cabecera, RESPUESTA) == f"{con_cabecera} {RESPUESTA}"
-
-
-def test_preambulo_sin_la_proporcion_minima_se_une():
-    corto = "Respuesta breve: sí, existe."  # el último no triplica al preámbulo
-    assert _extract(PREAMBULO, corto) == f"{PREAMBULO} {corto}"
-    largo = "x" * base_agent.PREAMBLE_MAX_CHARS  # preámbulo en el tope: se une
-    assert _extract(largo, "y" * (3 * base_agent.PREAMBLE_MAX_CHARS)).startswith(largo)
-
-
-def test_bloques_vacios_no_cuentan_como_preambulo():
+    largo_a = "Primera parte de la respuesta con detalle. " * 6
+    largo_b = "Segunda parte con más detalle. " * 6
+    assert _extract(largo_a, largo_b) == " ".join([largo_a, largo_b]).strip()
     assert _extract("", RESPUESTA) == RESPUESTA
     assert _extract(PREAMBULO, "") == PREAMBULO
+
+
+def test_recorte_que_falla_cae_al_texto_unido(monkeypatch):
+    def boom(_texts):
+        raise ValueError("x")
+
+    monkeypatch.setattr(base_agent, "_final_text", boom)
+    assert _extract(PREAMBULO, RESPUESTA) == f"{PREAMBULO} {RESPUESTA}"
 
 
 class _Agent(BaseAgent):
@@ -103,7 +145,7 @@ def _make(monkeypatch, response):
 
 
 def test_run_entrega_y_memoriza_solo_la_respuesta(monkeypatch):
-    a = _make(monkeypatch, _resp(PREAMBULO, RESPUESTA))
+    a = _make(monkeypatch, _resp(f"{PREAMBULO_LARGO}\n---\n{RESPUESTA}"))
     assert a.run("¿dónde se resuelve el token?") == RESPUESTA
     assert a.last_usage.get("empty_response", 0) == 0
 

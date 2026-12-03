@@ -206,3 +206,42 @@ def test_orquestador_conserva_los_items_de_cita(tmp_path, monkeypatch):
     assert (o.last_citations_total, o.last_citations_missing, o.last_citations_ok) == (3, 1, 2)
     styles = render.citation_styles(o.last_citation_items)
     assert styles == {"service/token.go:42": "green", "service/gone.go:3": "red", "service/token.go": "dim"}
+
+
+# -- títulos "N) **texto**" (0.2.28) -------------------------------------------------------------------
+
+ONCE_DIEZ = (
+    "El bug del dispatcher está cerrado: ahora despacha `CancelRequest` y `ReverseRequest` por separado.\n\n"
+    "1) **Conclusión**\nEl bug está **cerrado en el código actual** (pos/gateway/dispatcher.go:40).\n\n"
+    "2) **Hallazgos clave**\n- `BuildCancel()` devuelve su propio tipo.\n- No existen `CancelResponse` ni `PurchaseReverseResponse`.\n\n"
+    "3) **Riesgos**\nNinguno observado.\n"
+)
+
+
+def test_titulos_numerados_en_negrita_parten_en_paneles_sin_numero_ni_negrita():
+    h1, sections = render.split_sections(ONCE_DIEZ)
+    assert h1 is None and [t for t, _ in sections] == [None, "Conclusión", "Hallazgos clave", "Riesgos"]
+    assert sections[0][1].startswith("El bug del dispatcher está cerrado") and "1)" not in sections[1][1]
+    plain, _ = _render(ONCE_DIEZ)
+    titles = [ln.split("─")[1].strip() for ln in plain.splitlines() if ln.startswith("╭─ ")]
+    assert titles == ["Conclusión", "Hallazgos clave", "Riesgos"] and plain.count("╰") == 4
+    assert "1 Conclusión" not in plain and "**" not in plain
+    # Variantes aceptadas: "N. **texto**", "**texto**", "**texto:**" y "**texto**:"; con ## sigue igual que hoy.
+    variantes = "1. **Conclusión:**\na\n\n**Hallazgos clave**:\nb\n\n**Riesgos**\nc"
+    assert [t for t, _ in render.split_sections(variantes)[1]] == ["Conclusión", "Hallazgos clave", "Riesgos"]
+    con_hashes = ONCE_DIEZ.replace("1) **Conclusión**", "## Conclusión").replace("2) **Hallazgos clave**", "## Hallazgos clave").replace("3) **Riesgos**", "## Riesgos")
+    assert [t for t, _ in render.split_sections(con_hashes)[1]] == [None, "Conclusión", "Hallazgos clave", "Riesgos"]
+
+
+def test_lista_numerada_larga_negrita_aislada_y_fences_no_se_parten():
+    lista = ("Pasos:\n\n1. **Leer** el gateway y confirmar que el dispatcher separa anulación de reverso.\n"
+             "2. **Probar** una compra de 300 y un reverso en QA con el simulador.\n"
+             "3. **Registrar** el resultado en el session_log.\n")
+    assert [t for t, _ in render.split_sections(lista)[1]] == [None]  # viñetas con texto detrás: no son títulos
+    aislada = "Resumen.\n\n**Importante**\nEl TTL llega por configuración.\n\nFin."
+    assert [t for t, _ in render.split_sections(aislada)[1]] == [None]  # una sola negrita: no basta
+    en_fence = "x\n\n```md\n**A**\n**B**\n```\n**C**\n"
+    assert [t for t, _ in render.split_sections(en_fence)[1]] == [None]  # dentro del bloque no cuentan
+    largo = "**" + "x" * 70 + "**\na\n\n**Corto**\nb"
+    assert [t for t, _ in render.split_sections(largo)[1]] == [None]  # más de 60 caracteres: tampoco
+    assert render.is_one_liner("**Solo una línea**") and render.split_sections("")[1] == [(None, "")]

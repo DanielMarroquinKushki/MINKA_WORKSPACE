@@ -126,12 +126,22 @@ FINAL_TURN_BLOCK = (
 ITERATIONS_EXHAUSTED = "Máximo de iteraciones alcanzado sin respuesta final."
 INTERRUPTED_PREFIX = "⚠ corrida interrumpida:"
 EMPTY_RESPONSE = "⚠ el modelo no devolvió texto"
-# Preámbulo del modelo antes de la respuesta final ("Tengo evidencia suficiente."): se descarta solo si
-# los bloques previos son cortos, sin cabeceras ni citas, y el último los supera por este factor.
-PREAMBLE_MAX_CHARS = 200
-PREAMBLE_RATIO = 3
+# Preámbulo del modelo antes de la respuesta final ("Tengo evidencia suficiente.", a veces seguido de
+# una línea "---"): se descarta solo si mide menos de PREAMBLE_MAX_CHARS y no trae cabeceras; ver _strip_preamble.
+PREAMBLE_MAX_CHARS = 600
+PREAMBLE_PHRASES = (
+    "Tengo evidencia suficiente", "Tengo suficiente evidencia", "Tengo lo necesario", "Con esto tengo",
+    "Tengo todo lo necesario",
+)
 _PREAMBLE_CITATION_RE = re.compile(r"[\w./-]+\.\w{1,5}:\d+")
-_PREAMBLE_HEADING_RE = re.compile(r"^\s*#", re.M)
+_PREAMBLE_HEADING_RE = re.compile(r"^\s*(?:#|\d+\))", re.M)
+_PREAMBLE_DASH_LINE_RE = re.compile(r"^[ \t]*-{3,}[ \t]*$", re.M)
+_PREAMBLE_PARAGRAPH_RE = re.compile(r"\n[ \t]*\n")
+# Última frase del párrafo = una de las frases de la lista cerrada (con cola opcional, sin salto de línea).
+_PREAMBLE_ENDING_RE = re.compile(
+    r"(?:^|[.!?:…]\s+)(?:" + "|".join(re.escape(p) for p in PREAMBLE_PHRASES) + r")[^\n.!?]*[.!?:…]*\s*$",
+    re.I,
+)
 # Códigos de botocore que significan credenciales/sesión, no servicio.
 _CREDENTIAL_CODES = {"UnauthorizedException", "ExpiredToken", "ExpiredTokenException", "AccessDeniedException",
                      "UnrecognizedClientException", "InvalidSignatureException"}
@@ -213,18 +223,44 @@ def _tool_log_entry(name: str, args: dict, blocked: bool = False) -> dict:
 
 
 
-def _is_short_preamble(previous: list[str], last: str) -> bool:
-    """True si los bloques de texto previos al último son un preámbulo corto del modelo ("Tengo
-    evidencia suficiente.", "Claro: …") que no aporta a la respuesta: juntos miden menos de
-    PREAMBLE_MAX_CHARS, no traen cabeceras Markdown ni citas archivo:línea, y el último bloque los
-    supera PREAMBLE_RATIO veces. En cualquier otro caso los bloques se unen como siempre."""
-    head = " ".join(t.strip() for t in previous if t and t.strip())
-    tail = (last or "").strip()
-    if not head or not tail or len(head) >= PREAMBLE_MAX_CHARS:
-        return False
-    if _PREAMBLE_HEADING_RE.search(head) or _PREAMBLE_CITATION_RE.search(head):
-        return False
-    return len(tail) >= PREAMBLE_RATIO * len(head)
+def _is_preamble_paragraph(paragraph: str) -> bool:
+    """Párrafo corto, sin cabeceras ni citas, cuya última frase es una de PREAMBLE_PHRASES."""
+    text = paragraph.strip()
+    return bool(
+        text and len(text) < PREAMBLE_MAX_CHARS
+        and not _PREAMBLE_HEADING_RE.search(text)
+        and not _PREAMBLE_CITATION_RE.search(text)
+        and _PREAMBLE_ENDING_RE.search(text)
+    )
+
+
+def _strip_preamble(text: str) -> str:
+    """Quita el preámbulo del modelo al inicio del texto final. (1) Si hay una línea de solo guiones
+    ("---") y lo anterior mide menos de PREAMBLE_MAX_CHARS sin cabeceras, se descarta lo anterior y la
+    línea. (2) Si no hay "---", se descarta el primer párrafo solo si es corto, sin cabeceras ni citas,
+    termina en una frase de PREAMBLE_PHRASES y queda al menos un párrafo después. (3) Si no, intacto."""
+    dash = _PREAMBLE_DASH_LINE_RE.search(text)
+    if dash:
+        before = text[:dash.start()].strip()
+        if len(before) < PREAMBLE_MAX_CHARS and not _PREAMBLE_HEADING_RE.search(before):
+            return text[dash.end():].strip()
+        return text
+    parts = _PREAMBLE_PARAGRAPH_RE.split(text.strip(), maxsplit=1)
+    if len(parts) == 2 and parts[1].strip() and _is_preamble_paragraph(parts[0]):
+        return parts[1].strip()
+    return text
+
+
+def _final_text(texts: list[str]) -> str:
+    """Texto final a partir de los bloques de texto de la respuesta: el preámbulo puede venir en el mismo
+    bloque que la respuesta o en un bloque previo; en ambos casos se quita con _strip_preamble."""
+    blocks = [t for t in texts if t and t.strip()]
+    if len(blocks) > 1:
+        first = _strip_preamble(blocks[0])
+        if not first.strip() or _is_preamble_paragraph(first):
+            return _strip_preamble(" ".join(blocks[1:]).strip())
+    return _strip_preamble(" ".join(texts).strip())
+
 
 class BaseAgent(ABC):
     def __init__(self, name: str):
@@ -741,9 +777,10 @@ class BaseAgent(ABC):
 
     def _extract_text(self, response) -> str:
         texts = [b.text for b in response.content if hasattr(b, "text")]
-        if _is_short_preamble(texts[:-1], texts[-1] if texts else ""):
-            return texts[-1].strip()
-        return " ".join(texts).strip()
+        try:
+            return _final_text(texts)
+        except Exception:  # noqa: BLE001 — el recorte del preámbulo nunca rompe la respuesta
+            return " ".join(texts).strip()
 
     def _log(self, task: str, result: str) -> None:
         """Registra la ejecución en output/logs/ (JSONL). No falla si no puede."""
