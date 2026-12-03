@@ -1,5 +1,33 @@
 # Cambios
 
+## 0.2.32 — enrutamiento: fallo descrito → debug y logs de AWS fuera del alcance
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): solo reglas deterministas de `router.py`; `planner.py`,
+prompts, schemas, verificador, ApprovalGate, topes, costos y presentación sin cambios. Lista de agentes intacta
+(`meta_agent` no se toca). Sin dependencias nuevas.
+
+- **Fallo descrito con palabras → debug** (`is_failure_description`, regla local `failure_direct`): forma de error
+  (`_FAILURE`), al menos `FAILURE_DIRECT_MIN_WORDS` (6) palabras, sin ruta ni símbolo y sin verbo de escritura, va a
+  `debug_agent` directo (la regla dura de debug ya admite "fallo"). Antes se marcaba ambiguo. Con 5 palabras o menos,
+  con verbo de escritura o sin forma de error, todo sigue como hoy; `is_ambiguous` deja de marcar ese caso.
+- **Logs de AWS/CloudWatch → respuesta fija a $0** (`asks_aws_logs`, regla local `aws_logs`, evaluada antes de
+  `ambiguous` e `info_direct`): "cloudwatch", "log group", "logs de aws" o "… logs desde aws" sin archivo ni función
+  citados responden sin agente ni modelo con tres líneas: minka no accede a AWS ni a CloudWatch, solo a código y
+  conocimiento; extrae las líneas con la CLI y enmascara datos de tarjeta antes de pegarlas; o pide el análisis del
+  código que genera ese log citando archivo o función. Si el pedido cita código, sigue su ruta de hoy.
+- `LOCAL_RULES` incorpora `aws_logs` y `failure_direct` antes de `ambiguous` (solo informa a `minka trace`).
+- Tests (`tests/test_router_0232.py`, 14 frases sintéticas): las 12 del informe de enrutamiento conservan ruta, agente
+  y perfil salvo la del fallo (ambiguo → debug), más "validar los logs desde aws" (aws_logs, sin agente) y "el servicio
+  falla con timeout al confirmar la compra" (debug); límites de 5 y 6 palabras, fallo con verbo de escritura o con
+  código citado, logs con archivo citado, y cero llamadas al planner LLM. `test_lote6b_trace_retencion` ajusta la lista
+  de reglas evaluadas.
+
+### Límites
+
+- "fallo descrito" se detecta por forma (`_FAILURE`): "¿qué códigos de error devuelve el host?" sigue siendo ambiguo
+  porque "error" cuenta como fallo y "qué códigos" no es palabra de información; queda para otra iteración.
+- La detección de logs de AWS es por frase literal; "revisa los logs en la consola" no la activa.
+
 ## 0.2.31 — estado de la sesión con el contexto guardado
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts, schemas, planner, verificador,

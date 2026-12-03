@@ -126,8 +126,20 @@ class RouteDecision:
 
 # Orden de las reglas locales de `local_decision`; si ninguna aplica, el pedido va al planner.
 LOCAL_RULES = (
-    "small_talk", "greeting", "state", "meta", "review", "followup_change", "inherit_repo", "ambiguous",
-    "info_direct",
+    "small_talk", "greeting", "state", "meta", "review", "followup_change", "inherit_repo", "aws_logs",
+    "failure_direct", "ambiguous", "info_direct",
+)
+
+# 0.2.32 — fallo descrito con palabras: con FAILURE_DIRECT_MIN_WORDS o más palabras, sin ruta ni símbolo y sin verbo
+# de escritura, va a debug directo (la regla dura de debug ya admite "fallo"); más corto sigue siendo ambiguo.
+FAILURE_DIRECT_MIN_WORDS = 6
+# 0.2.32 — leer o validar logs de AWS/CloudWatch: minka no accede a AWS; respuesta fija a $0 salvo que cite código.
+_AWS_LOGS = r"\b(cloudwatch|log group|logs? de aws)\b"
+_AWS_FROM = r"\bdesde aws\b"
+AWS_LOGS_REPLY = (
+    f"{APP_NAME} no accede a AWS ni a CloudWatch: solo lee código y conocimiento del proyecto.\n"
+    "Extrae las líneas con la CLI (aws logs filter-log-events …) y enmascara los datos de tarjeta antes de pegarlas aquí.\n"
+    "O pídeme el análisis del código que genera ese log, citando el archivo o la función."
 )
 
 
@@ -253,10 +265,39 @@ def is_simple_info_question(request: str) -> bool:
     return request.count("?") <= 1 and request.count("¿") <= 1
 
 
+def asks_aws_logs(request: str, repos: dict | None = None) -> bool:
+    """Leer o validar logs de AWS/CloudWatch ("cloudwatch", "log group", "logs de aws", "… logs desde aws") sin
+    citar archivo ni función: fuera del alcance de minka, respuesta fija a $0. Con código citado sigue su ruta."""
+    low = _normalize(request)
+    hit = re.search(_AWS_LOGS, low) is not None or (re.search(_AWS_FROM, low) is not None and re.search(r"\blogs?\b", low))
+    return bool(hit) and not has_code_reference(request, repos)
+
+
+def _cites_symbol_or_path(request: str, repos: dict | None = None) -> bool:
+    """Ruta, archivo, `func()`, código inline, snake_case, camelCase o alias de REPOS. No cuenta la forma débil
+    "servicio/handler/… + palabra" de _CODE_REF: "el servicio falla" no cita código."""
+    if any(re.search(p, request) for p in _CODE_REF[:-1]):
+        return True
+    low = _normalize(request)
+    return any(re.search(rf"\b{re.escape(_normalize(alias))}\b", low) for alias in (repos or {}))
+
+
+def is_failure_description(request: str, repos: dict | None = None) -> bool:
+    """Fallo descrito con palabras: forma de error (_FAILURE), FAILURE_DIRECT_MIN_WORDS palabras o más, sin ruta ni
+    símbolo (_cites_symbol_or_path) y sin verbo de escritura. Va a debug directo; con menos palabras sigue ambiguo."""
+    low = _normalize(request)
+    return (
+        has_failure(request)
+        and not has_write_verb(request)
+        and not _cites_symbol_or_path(request, repos)
+        and len(low.split()) >= FAILURE_DIRECT_MIN_WORDS
+    )
+
+
 def is_ambiguous(request: str, repos: dict | None = None) -> bool:
     """Ambiguo si: verbo de escritura o fallo SIN código citado ni pregunta de información
     ("arregla el bug"); o sin verbo, pregunta, código, fallo, diff ni reporte y ≤2 palabras
-    o arranque de seguimiento."""
+    o arranque de seguimiento. Un fallo descrito con 6+ palabras (is_failure_description) no es ambiguo."""
     low = _normalize(request)
     if not low:
         return True
@@ -265,6 +306,7 @@ def is_ambiguous(request: str, repos: dict | None = None) -> bool:
         (has_write_verb(request) or has_failure(request))
         and not code
         and not is_information_question(request)
+        and not is_failure_description(request, repos)
     ):
         return True
     if (
@@ -567,6 +609,18 @@ def local_decision(
                 session_turns, "ambiguous", "ambiguo: precisa el pedido", ASK_AMBIGUOUS, evaluated=tried
             )
     tried.append("inherit_repo")
+    # Logs de AWS/CloudWatch sin código citado: fuera del alcance, respuesta fija ($0, sin agente).
+    if asks_aws_logs(request, repos):
+        return RouteDecision(
+            "aws_logs", "logs de AWS: fuera del alcance", reply=AWS_LOGS_REPLY, confidence="alta", evaluated=tried
+        )
+    tried.append("aws_logs")
+    # Fallo descrito con palabras (6+), sin ruta ni símbolo ni verbo de escritura: debug directo.
+    if is_failure_description(request, repos):
+        return RouteDecision(
+            "failure_direct", "fallo descrito, directo", agents=["debug_agent"], confidence="media", evaluated=tried
+        )
+    tried.append("failure_direct")
     if is_ambiguous(request, repos):
         return _fallback_decision(
             session_turns, "ambiguous", "ambiguo: precisa el pedido", ASK_AMBIGUOUS, evaluated=tried
