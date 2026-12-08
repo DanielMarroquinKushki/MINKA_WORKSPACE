@@ -186,7 +186,7 @@ def test_importar_en_el_arranque_y_la_ayuda_solo_en_render(tmp_path, monkeypatch
     monkeypatch.setattr(config, "OUTPUT_DIR", tmp_path / "out", raising=False)
     monkeypatch.setattr(config, "ACTIVE_PROJECT", None, raising=False)
     out = " ".join(_open_render(tmp_path, monkeypatch).split())
-    assert "/leer, /importar, /copiar" in out
+    assert "/leer, /importar, /adjuntar, /copiar" in out  # 0.6.0: /adjuntar detrás de /importar
     raw = " ".join(_open_raw(monkeypatch).split())
     assert "/importar" not in raw and "/buscar, /grep, /leer, /copiar, /bien, /mal, salir." in raw
     monkeypatch.setattr(config, "PROJECTS_DIR", tmp_path / "projects", raising=False)
@@ -195,7 +195,7 @@ def test_importar_en_el_arranque_y_la_ayuda_solo_en_render(tmp_path, monkeypatch
     plain, shown = ayuda.build(config, "demo"), ayuda.build(config, "demo", render_mode=True)
     assert plain[-1] == "También: /status, /persona, /detalle, /bien, /mal, /buscar, /grep, /leer (sin modelo), /copiar, salir."
     assert shown[-1] == ("También: /status, /persona, /modo, /detalle, /bien, /mal, /buscar, /grep, /leer (sin modelo), "
-                         "/importar, /copiar, salir.")
+                         "/importar, /adjuntar, /copiar, salir.")
 
 
 def test_huellas_intactas():

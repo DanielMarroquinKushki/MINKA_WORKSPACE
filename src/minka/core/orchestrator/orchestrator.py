@@ -148,6 +148,7 @@ class Orchestrator:
             max_turns=getattr(config, "HISTORY_MAX_TURNS", 5),
             result_chars=getattr(config, "HISTORY_RESULT_CHARS", 1500),
         )
+        self.free_attachment = None  # adjunto.Attachment pendiente de /adjuntar (0.6.0); viaja en el próximo run libre
         self.free_budget = budget.BudgetState(
             ceiling=minga.session_max_usd(), step_usd=minga.session_max_usd(), ceiling_key="MINGA_SESSION_MAX_USD"
         )
@@ -378,11 +379,15 @@ class Orchestrator:
         agent.live_context_block = self._live_block()
         agent.trace = self.trace
         self.last_plan = [minga.FREE_AGENT]
+        # 0.6.0: un solo uso; en el historial solo queda el marcador, nunca el contenido del adjunto.
+        attached, self.free_attachment = self.free_attachment, None
+        agent.attachment_blocks = list(attached.blocks) if attached else []
         result = agent.run(task)
         self._record_usage(agent)
         useful = bool((result or "").strip()) and not self._agent_failed(agent)
         self._check_free_citations(result if useful else "")
-        self.free_memory.add(task, [minga.FREE_AGENT], result if useful else "", useful)
+        request = f"{task}\n\n{attached.marker()}" if attached else task
+        self.free_memory.add(request, [minga.FREE_AGENT], result if useful else "", useful)
         self.last_response_lines = len(result.splitlines()) if result else 0
         self.last_raw_result = result
         return result
@@ -409,6 +414,7 @@ class Orchestrator:
         self.investigations.clear()
         self.consistency.clear()
         self.free_memory.clear()
+        self.free_attachment = None
 
     def investigation(self, turn: int | None = None) -> dict | None:
         """Investigación oculta del último pedido o del pedido `turn` (1-based en la sesión). Cada

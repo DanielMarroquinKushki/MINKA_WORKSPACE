@@ -278,6 +278,8 @@ class BaseAgent(ABC):
         self.decisions_block: str = ""
         # Persona del usuario (core/persona.py, 0.3.0): bloque de UN run al final del mensaje user.
         self.persona_block: str = ""
+        # Adjuntos de /adjuntar (core/adjunto.py, 0.6.0, solo libre): bloques de UN run antes del texto del user.
+        self.attachment_blocks: list[dict] = []
         # Los fija el orquestador por run: banner "recibió tarea" solo en planes de 2+ pasos;
         # contexto vivo del proyecto como primer bloque del mensaje user (live_context.py).
         self.show_banner: bool = True
@@ -422,7 +424,11 @@ class BaseAgent(ABC):
             # los del historial compartido que el orquestador deja en self.conversation.
             # Los pedidos previos (mensajes user de texto del historial) se redactan en la copia (0.2.34).
             messages = [self._redact_history_message(m) for m in (getattr(self, "conversation", None) or [])]
-            messages.append({"role": "user", "content": user_content})
+            attached = list(getattr(self, "attachment_blocks", None) or [])
+            self.attachment_blocks = []
+            # Sin adjuntos, el mensaje es el string de siempre (request byte-idéntico a 0.5.0).
+            messages.append({"role": "user", "content": [*attached, {"type": "text", "text": user_content}]
+                             if attached else user_content})
             self.iteration_count = 0
             self.last_usage = self._empty_usage()
             self._tool_calls_seen = Counter()

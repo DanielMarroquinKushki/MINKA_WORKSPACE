@@ -464,6 +464,63 @@ def _importar(reader, title: str) -> None:
     )
 
 
+IMAGE_WARNING = ("Las imágenes NO se pueden redactar: si muestra llaves, PAN o datos de clientes, "
+                 "llegará tal cual al modelo.")
+
+
+def _adjuntar(orchestrator, reader, arg: str) -> None:
+    """/adjuntar [<ruta>] (0.6.0): adjunta un archivo, o texto pegado hasta una línea ".", al próximo mensaje del modo
+    libre. Exclusión y tope antes de leer; texto redactado; imagen solo con "s" explícito. No llama al modelo."""
+    from minka.core import adjunto
+    from minka.core.knowledge import importar
+
+    if getattr(orchestrator, "mode", None) != minga.MODE_FREE:
+        console.print("adjuntar: solo aplica en modo libre (/modo libre); no se adjuntó nada.", markup=False)
+        return
+    if not arg:
+        console.print(f"Pega el texto y termina con una línea que tenga solo \"{importar.END_MARK}\".", markup=False)
+        lines: list[str] = []
+        while True:
+            try:
+                chunk = reader.read()
+            except (EOFError, KeyboardInterrupt):
+                console.print("adjuntar: cancelado; no se adjuntó nada.", markup=False)
+                return
+            body, done = importar.collect(chunk.splitlines() or [""])
+            lines.extend(body)
+            if done:
+                break
+        att = adjunto.text(adjunto.PASTE_NAME, "\n".join(lines))
+    else:
+        path = adjunto.resolve(arg)
+        reason = adjunto.rejection(path, config)
+        if reason:
+            console.print(reason, markup=False, soft_wrap=True)
+            return
+        if adjunto.is_image(path):
+            console.print(f"⚠ {IMAGE_WARNING}", markup=False, soft_wrap=True)
+            if typer.prompt(f"  ¿Enviar {path.name} sin redactar? s/n", default="n").strip().lower() != "s":
+                console.print("adjuntar: imagen no adjuntada.", markup=False)
+                return
+            att = adjunto.image(path)
+        else:
+            try:
+                att = adjunto.text_file(path)
+            except UnicodeDecodeError:
+                console.print(f"adjuntar: {path.name} no es texto UTF-8 ni imagen png/jpg; no se adjuntó.",
+                              markup=False)
+                return
+    replaced = getattr(orchestrator, "free_attachment", None)
+    orchestrator.free_attachment = att
+    note = f"; reemplaza a {replaced.name}" if replaced else ""
+    redacted = f", {att.redacted} redacción(es)" if att.kind == "texto" else ", sin redactar"
+    console.print(
+        f"adjunto listo: {att.name} ({att.kind}, {att.size / 1024:.1f} KB{redacted}){note}. "
+        "Viaja una sola vez con tu próximo mensaje.",
+        markup=False, soft_wrap=True,
+    )
+
+
 def _print_ayuda(orchestrator, render_mode: bool = False) -> None:
     """/ayuda: guía contextual a coste cero (core/ayuda.py). Sin modelo, sin router; si el dibujo falla, una línea
     fija y el error en render.RENDER_ERRORS."""
@@ -1272,7 +1329,7 @@ def main(
         # Dos líneas desde la columna 0: la segunda ya no nace del corte por ancho de una sola línea larga.
         console.print(f"[dim]Escribe tu pedido en español.{keys}[/dim]")
         modo = " /modo," if nivel2 and reader.tty else ""  # 0.4.1: solo en modo render; crudo, el de siempre
-        importar = " /importar," if nivel2 and reader.tty else ""  # 0.5.0: ídem
+        importar = " /importar, /adjuntar," if nivel2 and reader.tty else ""  # 0.5.0 y 0.6.0: ídem
         console.print(
             f"[dim]Comandos: /ayuda, /status, /persona,{modo} /clear, /detalle, /blame, /buscar, /grep, /leer,{importar} /copiar, /bien, /mal, salir.[/dim]\n"
         )
@@ -1322,6 +1379,9 @@ def main(
                     continue
                 if low == "/importar" or low.startswith("/importar "):
                     _importar(reader, user_input[9:].strip())  # 0.5.0: sin modelo, con aprobación
+                    continue
+                if low == "/adjuntar" or low.startswith("/adjuntar "):
+                    _adjuntar(orchestrator, reader, user_input[9:].strip())  # 0.6.0: solo libre; sin modelo aquí
                     continue
                 if sin_modelo.is_local_command(user_input):
                     _run_local_command(user_input)  # coste cero: no va al modelo ni suma turnos

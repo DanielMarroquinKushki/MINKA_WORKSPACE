@@ -114,7 +114,7 @@ def test_ayuda_con_modo_solo_en_render(tmp_path, monkeypatch):
     shown = ayuda.build(config, "demo", render_mode=True)
     assert plain[-1] == "También: /status, /persona, /detalle, /bien, /mal, /buscar, /grep, /leer (sin modelo), /copiar, salir."
     assert shown[-1] == ("También: /status, /persona, /modo, /detalle, /bien, /mal, /buscar, /grep, /leer (sin modelo), "
-                         "/importar, /copiar, salir.")  # 0.5.0: /importar también solo en render
+                         "/importar, /adjuntar, /copiar, salir.")  # 0.5.0 y 0.6.0: solo en render
     assert shown[:-1] == plain[:-1]
 
 

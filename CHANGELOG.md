@@ -1,5 +1,41 @@
 # Cambios
 
+## 0.6.0 — /adjuntar en modo libre: archivo, imagen o texto pegado, de un solo uso
+
+Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 1326b8d6cd35. El adjunto viaja en el
+mensaje user de Minga; no cambia el prompt de sistema ni las herramientas. Sin dependencias nuevas.
+
+- **`/adjuntar [<ruta>]`** (REPL, `main._adjuntar` + `core/adjunto.py`): adjunta un archivo al próximo mensaje del
+  modo libre; sin ruta, captura texto pegado hasta una línea con solo `.` (reusa `importar.collect`). Un solo uso: la
+  vuelta siguiente ya no lo lleva y el historial de libre guarda solo `[adjunto: <nombre>]`. Un segundo `/adjuntar`
+  antes de enviar reemplaza al pendiente; `/clear` lo descarta.
+- **Política antes de leer**: `security.is_excluded` (la misma `EXCLUDE_PATTERNS` de las tools: `.env*`, `*.pem`,
+  `*.key`, `*.p12`, `credentials`, `.aws`…) y tope de 5 MB, solo con el nombre y `stat`; un excluido cuenta en
+  métricas de exclusión y nunca se abre.
+- **Texto** (UTF-8 o pegado): `security.redact` antes de armar el bloque. Lo que no decodifica ni es png/jpg se
+  rechaza.
+- **Imágenes png/jpg**: no se pueden redactar; aviso explícito y `s/n` con default `n`. Sin "s" no se adjunta. Con "s"
+  viaja como bloque `image` base64 del SDK.
+- **`BaseAgent.run`**: atributo de un solo uso `attachment_blocks`; con adjuntos el mensaje user es una lista
+  (adjuntos y luego el texto de siempre), sin adjuntos es el string de 0.5.0. Solo `_run_free` lo llena.
+- **Costo**: los tokens del adjunto entran en el uso de Minga y por tanto en `free_budget`
+  (`MINGA_SESSION_MAX_USD`), nunca en el presupuesto del guiado.
+- **Descubrimiento**: `/adjuntar` después de `/importar` en la línea de comandos del arranque y en "También:" de
+  `/ayuda`, solo en modo render. En crudo, `--plain`, `--quiet`, `--json-out` y bridge, sin cambios.
+- Tests (`tests/test_adjunto_060.py`, modelo simulado, $0.00): request completo del guiado y del libre sin adjunto
+  byte-idéntico a 0.5.0 (sha256 capturado con `git archive` de 3ba2702 bajo el mismo conftest); imagen que solo llega
+  con "s" y una sola vez; texto y pegado con llave AWS sintética que no llegan sin redactar; `.env` y `.pem`
+  rechazados sin leerlos; archivo sobre 5 MB rechazado sin leerlo; `keyboard.png` y `monkey.png` aceptados; guiado
+  avisa y no adjunta; costo en el tope de libre; listas solo en render; huellas fijas. Se actualizan por diseño las
+  líneas en render de `test_importar_050.py` y `test_minga_041.py` (ahora con `/adjuntar`).
+
+### Límites
+
+- La imagen viaja sin redactar: la confirmación es la única barrera. No se revisa su contenido (OCR) ni sus metadatos.
+- Solo png/jpg como imagen; PDF y otros binarios se rechazan. El tope de 5 MB coincide con el de imagen de la API.
+- Como el adjunto es de un solo uso, una pregunta de seguimiento sobre la imagen ya no la ve: hay que adjuntarla otra
+  vez.
+
 ## 0.5.0 — /importar: conocimiento desde una sesión externa, redactado y con aprobación
 
 Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 1326b8d6cd35. No llama al modelo
