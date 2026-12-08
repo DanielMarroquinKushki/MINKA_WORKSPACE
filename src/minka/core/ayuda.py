@@ -136,5 +136,5 @@ def build(config, project: str | None, branches=None, live=None) -> list[str]:
         lines.append("Próximo paso: sin sección en el contexto vivo (active-context/<proyecto>.md).")
     lines.append("Preguntas sugeridas:")
     lines.extend(f"  · {q}" for q in suggested_questions(project, ticket(live_text), repos, since, first_heading(config, project)))
-    lines.append("También: /status, /detalle, /bien, /mal, /buscar, /grep, /leer (sin modelo), /copiar, salir.")
+    lines.append("También: /status, /persona, /detalle, /bien, /mal, /buscar, /grep, /leer (sin modelo), /copiar, salir.")
     return [security.redact_for_screen(plain(ln))[0] for ln in lines]

@@ -1213,7 +1213,7 @@ def main(
         # Dos líneas desde la columna 0: la segunda ya no nace del corte por ancho de una sola línea larga.
         console.print(f"[dim]Escribe tu pedido en español.{keys}[/dim]")
         console.print(
-            "[dim]Comandos: /ayuda, /status, /clear, /detalle, /blame, /buscar, /grep, /leer, /copiar, /bien, /mal, salir.[/dim]\n"
+            "[dim]Comandos: /ayuda, /status, /persona, /clear, /detalle, /blame, /buscar, /grep, /leer, /copiar, /bien, /mal, salir.[/dim]\n"
         )
         try:
             while True:
@@ -1253,6 +1253,9 @@ def main(
                 if low == "/ayuda":
                     _print_ayuda(orchestrator)
                     continue
+                if low == "/persona":
+                    _print_persona()  # solo lectura: no escribe nada ni llama al modelo
+                    continue
                 if sin_modelo.is_local_command(user_input):
                     _run_local_command(user_input)  # coste cero: no va al modelo ni suma turnos
                     continue
@@ -1261,7 +1264,7 @@ def main(
                     continue
                 if low.startswith("/"):
                     console.print(
-                        "[yellow]Comando desconocido. Disponibles: /ayuda, /status, /clear, /detalle, /blame, "
+                        "[yellow]Comando desconocido. Disponibles: /ayuda, /status, /persona, /clear, /detalle, /blame, "
                         "/buscar, /grep, /leer, /copiar, /bien, /mal, salir.[/yellow]"
                     )
                     continue
@@ -1340,6 +1343,18 @@ def is_shell_command(line: str, repos: dict | None = None) -> bool:
     if names[first]:
         return tokens[1].lower() in names[first]
     return tokens[1] in (repos or {})
+
+
+def _print_persona() -> None:
+    """/persona (0.3.0): preferencias activas o cómo crearlas, redactado para pantalla. No escribe nada."""
+    from minka.core import persona, security
+
+    lines = persona.screen_lines(
+        getattr(config, "PERSONA", None), getattr(config, "PERSONA_DEFAULTS", None),
+        config.DATA_DIR, getattr(config, "PERSONA_FILENAME", "persona.py"),
+    )
+    for line in lines:
+        console.print(security.redact_for_screen(line)[0], markup=False, highlight=False, soft_wrap=True)
 
 
 # Orquestador del REPL en curso (solo en memoria del proceso). Sin REPL vivo no hay turnos que revisar.

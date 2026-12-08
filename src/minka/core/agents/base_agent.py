@@ -276,6 +276,8 @@ class BaseAgent(ABC):
         # Voz (cercana|directa|None) y bloque de decisiones/alcance de UN run; van en el user.
         self.voice: str | None = None
         self.decisions_block: str = ""
+        # Persona del usuario (core/persona.py, 0.3.0): bloque de UN run al final del mensaje user.
+        self.persona_block: str = ""
         # Los fija el orquestador por run: banner "recibió tarea" solo en planes de 2+ pasos;
         # contexto vivo del proyecto como primer bloque del mensaje user (live_context.py).
         self.show_banner: bool = True
@@ -411,6 +413,11 @@ class BaseAgent(ABC):
             self.response_profile = None
             if block:
                 user_content = f"{user_content}\n\n{block}"
+            # Persona (0.3.0): después del perfil y la voz, redactada, un solo uso; sin persona, nada cambia.
+            persona_text = self._redact_input(getattr(self, "persona_block", "") or "")
+            self.persona_block = ""
+            if persona_text:
+                user_content = f"{user_content}\n\n{persona_text}"
             # Copias: el marcador móvil de caché se pone sobre estos dicts, nunca sobre
             # los del historial compartido que el orquestador deja en self.conversation.
             # Los pedidos previos (mensajes user de texto del historial) se redactan en la copia (0.2.34).

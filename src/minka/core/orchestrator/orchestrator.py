@@ -21,7 +21,7 @@ from rich.panel import Panel
 
 from minka._app import QUIET_ENV, SOURCE_ENV
 from minka.config_loader import config
-from minka.core import metrics, render, retention, security, trace_log
+from minka.core import metrics, persona, render, retention, security, trace_log
 from minka.core.memory.conversation_memory import ConversationMemory
 from minka.core.memory.live_context import load_live_context, wants_live_context
 from minka.core.orchestrator import (
@@ -1019,6 +1019,7 @@ class Orchestrator:
                 agent.reported_block = self._reported_block()
                 agent.decisions_block = self._decisions_block(request)
                 agent.voice = self.voice
+                agent.persona_block = persona.user_block(getattr(config, "PERSONA", None))
                 agent.trace = self.trace
                 # Perfil por tipo de pedido: info_direct → breve; planner con plan de solo
                 # architecture → exploratorio; lo demás completo. "en detalle"/"completo"

@@ -66,6 +66,18 @@ def _load_project_vars(project: str, projects_dir: Path) -> dict:
     return _uppercase_vars(exec_file_module(f"_project_{project}", cfg_file))
 
 
+def _load_persona_vars(data_dir: Path) -> dict | None:
+    """MAYÚSCULAS de <data_dir>/persona.py (core/persona.py las valida). None si no existe."""
+    f = Path(data_dir) / getattr(_base, "PERSONA_FILENAME", "persona.py")
+    if not f.is_file():
+        return None
+    try:
+        return _uppercase_vars(exec_file_module("_persona", f))
+    except Exception as exc:  # noqa: BLE001 — una persona rota no impide arrancar: se ignora con aviso
+        print(f"⚠️ {f}: no se pudo leer ({type(exc).__name__}); se sigue sin persona.", file=sys.stderr)
+        return None
+
+
 def _load_local_vars(data_dir: Path) -> dict:
     """MAYÚSCULAS de <data_dir>/config_local.py, cargado por ruta (sin tocar
     sys.path ni sys.modules). {} si no existe."""
@@ -142,6 +154,8 @@ def load_config(project: str | None = None, projects_dir: Path | None = None) ->
 
     values.update(local_values)
     values["PROJECTS_DIR"] = projects_dir
+    # Persona: solo la capa del usuario (<DATA_DIR>/persona.py); ni el proyecto ni config_local la pisan.
+    values["PERSONA"] = _load_persona_vars(_base.DATA_DIR)
     # REPOS vive en el proyecto; config_local solo aporta la raíz y overrides por alias.
     values["REPOS"], values["REPOS_SOURCE"] = resolve_repos(project_values, local_values)
 

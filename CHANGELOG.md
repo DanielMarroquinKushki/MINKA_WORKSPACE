@@ -1,5 +1,35 @@
 # Cambios
 
+## 0.3.0 — persona del usuario (primera función del modo Minga)
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): la persona viaja solo en el mensaje user, como la voz; no se
+tocan prompts de sistema, schemas, router, planner, verificador, ApprovalGate, topes ni costos. Sin dependencias nuevas.
+
+- **Archivo de persona global** (`<DATA_DIR>/persona.py`, `core/persona.py`): MAYÚSCULAS `TONO` (directo|neutral),
+  `PROFUNDIDAD` (breve|normal|detallado), `IDIOMA` (código como `es` o `es-mx`) y `RIESGO`
+  (conservador|equilibrado|atrevido). Lo carga `config_loader` en `config.PERSONA` con el mismo mecanismo que
+  config_local.py. Es solo del usuario: ni el proyecto ni config_local.py la pisan. Un campo ausente o no válido toma
+  su valor de `PERSONA_DEFAULTS` (config.py: tono neutral, profundidad normal, idioma es, riesgo equilibrado). Un
+  archivo roto se ignora con un aviso en stderr y minka arranca sin persona.
+- **Bloque en el mensaje user** (`BaseAgent.run`): al final, después del bloque de perfil y voz, pasado por
+  `_redact_input` y de un solo uso. Lo entrega el orquestador en el camino normal. Sin archivo de persona el mensaje
+  user es byte-idéntico al de 0.2.34. El vocabulario es cerrado: un valor fuera de la lista nunca llega al modelo.
+- **`/persona`** en el REPL: muestra las preferencias activas, marca las que salen del default y avisa de valores no
+  válidos; sin archivo dice dónde crearlo y con qué campos. Solo lectura, sin modelo, redactado para pantalla. Aparece
+  en la lista de comandos del REPL y en /ayuda.
+- Tests (`tests/test_persona_030.py`, modelo simulado, $0.00): carga con y sin archivo, capa global, archivo roto,
+  valores no válidos; bloque con los 4 campos al final del user y fuera del system; sin persona, user byte-idéntico
+  en perfil breve con voz y en completo; redacción del bloque; el orquestador entrega la persona de config;
+  `prompt_hash` igual con y sin persona; `/persona` con y sin archivo no llama al modelo ni escribe nada.
+
+### Límites
+
+- Las corridas con agente forzado (`--agent`, bridge, `evals`) no llevan persona, igual que la voz, para no mover
+  las mediciones.
+- La profundidad no anula los perfiles de respuesta: con perfil breve y profundidad detallado manda el perfil.
+- Que el modelo siga la persona no se verifica ni se fuerza.
+- /persona no edita el archivo: se crea y se cambia a mano.
+
 ## 0.2.34 — redacción del pedido, del historial y de la pantalla; `memoria proponer` lee la sesión viva
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts de sistema, schemas, router, planner,

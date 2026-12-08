@@ -234,6 +234,13 @@ SECRET_REDACTION_ENABLED = os.getenv("SECRET_REDACTION_ENABLED", "true").strip()
 # mensaje user (no mueve el prompt_hash); por proyecto en projects/<p>/config.py. --completo,
 # --debug y --plain la apagan.
 VOICE = os.getenv("VOICE", "cercana").strip().lower() or "cercana"
+# Persona del usuario (core/persona.py, 0.3.0): archivo GLOBAL <DATA_DIR>/persona.py con TONO (directo|neutral),
+# PROFUNDIDAD (breve|normal|detallado), IDIOMA (código, p. ej. "es") y RIESGO (conservador|equilibrado|atrevido).
+# Lo carga config_loader en PERSONA (None sin archivo: no se añade nada). Un campo ausente o no válido toma su valor
+# de PERSONA_DEFAULTS. Viaja como bloque del mensaje user, redactado; nunca en el system (no mueve el prompt_hash).
+PERSONA_FILENAME = "persona.py"
+PERSONA_DEFAULTS = {"tono": "neutral", "profundidad": "normal", "idioma": "es", "riesgo": "equilibrado"}
+PERSONA = None
 # Historial de decisiones (core/memory/decisions.py): hasta N entradas del decisions_log.md del
 # proyecto elegidas por términos del pedido, con tope de tokens; va en el mensaje user.
 CONTEXT_DECISIONS_ENABLED = os.getenv("CONTEXT_DECISIONS_ENABLED", "true").strip().lower() in ("1", "true", "yes")
