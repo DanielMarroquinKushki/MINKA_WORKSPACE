@@ -474,6 +474,45 @@ def index_knowledge(config, only_changed: bool = True, allow_download: bool = Fa
     return stats
 
 
+def index_knowledge_file(config, path: Path, source: str) -> int:
+    """Indexa UN .md de knowledge en `knowledge_docs` (0.5.0, /importar) con los mismos metadatos que
+    `index_knowledge`. Devuelve las secciones indexadas. Lanza si el RAG no está disponible."""
+    path = Path(path)
+    client = get_client()
+    collection = get_or_create_collection(client, KNOWLEDGE_COLLECTION)
+    raw = path.read_bytes()
+    sha = blob_sha(raw)
+    chunks = chunk_md_file(raw.decode("utf-8", errors="ignore"), path)
+    if not chunks:
+        return 0
+    file_key = str(path)
+    commit = git_head(path.parent)
+    indexed_at = _now_iso()
+    _replace_file_chunks(
+        collection,
+        file_key,
+        already_indexed=bool(_indexed_files(collection, {"source": source}).get(file_key)),
+        documents=[c["content"] for c in chunks],
+        metadatas=[
+            {
+                "source": source,
+                "file": c["file"],
+                "section": c["section"],
+                "type": "knowledge",
+                "start_line": c["start_line"],
+                "blob_sha": sha,
+                "commit": commit,
+                "indexed_at": indexed_at,
+            }
+            for c in chunks
+        ],
+        ids=[f"{source}:{path}:{c['start_line']}" for c in chunks],
+    )
+    if getattr(config, "CHROMA_PATH", None):
+        chroma_client.harden_chroma_dir(Path(config.CHROMA_PATH))
+    return len(chunks)
+
+
 def get_index_stats(config) -> dict:
     """Retorna estadísticas del índice actual."""
     try:

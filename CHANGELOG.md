@@ -1,5 +1,38 @@
 # Cambios
 
+## 0.5.0 — /importar: conocimiento desde una sesión externa, redactado y con aprobación
+
+Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 1326b8d6cd35. No llama al modelo
+($0.00) ni suma turnos. Sin dependencias nuevas.
+
+- **`/importar <título>`** (REPL, `main._importar` + `core/knowledge/importar.py`): pega el resultado de una sesión
+  externa (p. ej. Claude Code) y termina con una línea que tenga solo `.`. El pegado largo llega expandido por
+  `ReplReader` (repl_input.py) y se parte en líneas; en crudo se lee línea por línea. EOF o Ctrl+C cancelan.
+- **Redacción primero**: título y cuerpo pasan por `security.redact` antes de cualquier otra cosa; la vista previa
+  además por `redact_for_screen`. Si tras redactar `scan_text` aún ve un secreto de alta confianza, no se guarda.
+- **Aprobación**: `a(probar) / r(echazar)`, default `r`, como `memoria revisar`. Rechazar o cancelar no escribe nada.
+- **Guardado por proyecto**: `projects/<activo>/knowledge/extracted/importado/<fecha>-<slug>.md` (sufijo `-2`, `-3`…
+  si el nombre ya existe) con encabezado de título, fecha, origen "importado de sesión externa" y quién aprobó
+  (`MINKA_USER` o el usuario del sistema). Sin proyecto activo o con `MINKA_PRIVATE=1` no importa.
+- **Indexado**: `indexer.index_knowledge_file` sube la entrada a `knowledge_docs` con los metadatos de
+  `index_knowledge` (source = proyecto) para que `/buscar` la encuentre. Con el RAG apagado o sin chromadb/modelo
+  local, guarda igual y lo dice en una línea (`minka --index-knowledge` la indexa después).
+- **Descubrimiento**: `/importar` en la línea de comandos del arranque y en "También:" de `/ayuda`, solo en modo
+  render. En crudo, `--plain`, `--quiet`, `--json-out` y bridge esas líneas son las de 0.4.1; el mensaje de comando
+  desconocido tampoco cambia.
+- Tests (`tests/test_importar_050.py`, $0.00, cliente del modelo que falla si se llama): cuerpo con llave AWS y PAN
+  sintéticos que no llegan ni al archivo ni a la pantalla ni al índice; rechazar y cancelar no crean archivo; se
+  guarda en el proyecto activo y no en otro; la entrada aparece en `/buscar` (colección simulada); secreto que
+  sobrevive a la redacción bloquea; REPL crudo sin turno ni costo; listas solo en render; huellas fijas. Se actualiza
+  por diseño la línea "También:" en render de `test_minga_041.py` (ahora con `/importar`).
+
+### Límites
+
+- El verificador de afirmaciones recorre `knowledge/extracted` con rglob: lo importado y aprobado cuenta como
+  evidencia del proyecto. `citations` y `/ayuda` (`knowledge_present`) no bajan a `importado/`.
+- La redacción cubre los patrones de alta confianza; nombres internos, IPs o datos de negocio no se tocan: la vista
+  previa es la última revisión humana.
+
 ## 0.4.1 — modo libre completo: contexto vivo, citas informativas y /modo visible
 
 Huellas sin cambio: `prompt_hash` del guiado aabeff39c4ee / a447c50efa60 y `minga_hash` 1326b8d6cd35. Lo nuevo viaja

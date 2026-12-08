@@ -419,6 +419,51 @@ def _run_local_command(line: str) -> None:
         print(sin_modelo.LABEL)
 
 
+def _importar(reader, title: str) -> None:
+    """/importar <título> (0.5.0): pega el resultado de una sesión externa terminando con una línea ".", revisa la
+    vista previa redactada y apruébala para guardarla en knowledge/extracted/importado/ del proyecto activo.
+    Sin modelo ($0.00). El cuerpo se redacta antes de todo; rechazar (el default) no escribe nada."""
+    from minka.core.knowledge import importar
+    from minka.core.memory import memoria
+
+    project = getattr(config, "ACTIVE_PROJECT", None)
+    reason = importar.unavailable(config, project)
+    if reason:
+        console.print(reason, markup=False)
+        return
+    if not title:
+        console.print("Uso: /importar <título>, luego pega el texto y termina con una línea que tenga solo \".\".",
+                      markup=False)
+        return
+    console.print(f"Pega el texto y termina con una línea que tenga solo \"{importar.END_MARK}\".", markup=False)
+    lines: list[str] = []
+    while True:
+        try:
+            chunk = reader.read()  # el pegado largo llega expandido (repl_input.py)
+        except (EOFError, KeyboardInterrupt):
+            console.print("importar: cancelado; no se guardó nada.", markup=False)
+            return
+        body, done = importar.collect(chunk.splitlines() or [""])
+        lines.extend(body)
+        if done:
+            break
+    entry = importar.build(title, "\n".join(lines), user=memoria.reviewer())
+    console.print(importar.preview(entry), markup=False, highlight=False, soft_wrap=True)
+    if entry.blocked:
+        console.print(f"importar: quedan secretos tras redactar ({', '.join(entry.blocked)}); no se guarda.",
+                      markup=False)
+        return
+    answer = typer.prompt("  a(probar) / r(echazar)", default="r").strip().lower()[:1]
+    if answer != "a":
+        console.print("importar: descartado; no se guardó nada.", markup=False)
+        return
+    path = importar.save(config, project, entry)
+    console.print(
+        f"importar: guardado en {path} ({entry.redacted} redacción(es)) · {importar.index(config, project, path)}",
+        markup=False, soft_wrap=True,
+    )
+
+
 def _print_ayuda(orchestrator, render_mode: bool = False) -> None:
     """/ayuda: guía contextual a coste cero (core/ayuda.py). Sin modelo, sin router; si el dibujo falla, una línea
     fija y el error en render.RENDER_ERRORS."""
@@ -1227,8 +1272,9 @@ def main(
         # Dos líneas desde la columna 0: la segunda ya no nace del corte por ancho de una sola línea larga.
         console.print(f"[dim]Escribe tu pedido en español.{keys}[/dim]")
         modo = " /modo," if nivel2 and reader.tty else ""  # 0.4.1: solo en modo render; crudo, el de siempre
+        importar = " /importar," if nivel2 and reader.tty else ""  # 0.5.0: ídem
         console.print(
-            f"[dim]Comandos: /ayuda, /status, /persona,{modo} /clear, /detalle, /blame, /buscar, /grep, /leer, /copiar, /bien, /mal, salir.[/dim]\n"
+            f"[dim]Comandos: /ayuda, /status, /persona,{modo} /clear, /detalle, /blame, /buscar, /grep, /leer,{importar} /copiar, /bien, /mal, salir.[/dim]\n"
         )
         try:
             while True:
@@ -1273,6 +1319,9 @@ def main(
                     continue
                 if low == "/modo" or low.startswith("/modo "):
                     _switch_mode(orchestrator, low[5:].strip())  # 0.4.0: libre | guiado; sin modelo
+                    continue
+                if low == "/importar" or low.startswith("/importar "):
+                    _importar(reader, user_input[9:].strip())  # 0.5.0: sin modelo, con aprobación
                     continue
                 if sin_modelo.is_local_command(user_input):
                     _run_local_command(user_input)  # coste cero: no va al modelo ni suma turnos
