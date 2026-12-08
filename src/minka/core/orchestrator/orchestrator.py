@@ -374,15 +374,34 @@ class Orchestrator:
         agent.response_profile = None
         agent.voice = None
         agent.persona_block = persona.user_block(getattr(config, "PERSONA", None))
+        # 0.4.1: contexto vivo del proyecto activo, el mismo del guiado; lo redacta BaseAgent como el resto del user.
+        agent.live_context_block = self._live_block()
         agent.trace = self.trace
         self.last_plan = [minga.FREE_AGENT]
         result = agent.run(task)
         self._record_usage(agent)
         useful = bool((result or "").strip()) and not self._agent_failed(agent)
+        self._check_free_citations(result if useful else "")
         self.free_memory.add(task, [minga.FREE_AGENT], result if useful else "", useful)
         self.last_response_lines = len(result.splitlines()) if result else 0
         self.last_raw_result = result
         return result
+
+    def _check_free_citations(self, result: str) -> None:
+        """Modo libre (0.4.1): citas archivo:línea contra REPOS, solo informativo. El texto de Minga se devuelve tal
+        cual (sin marcas); los conteos van al registro y al pie, y los ítems colorean las citas en modo render."""
+        if not result or not getattr(config, "CITATION_CHECK_ENABLED", True):
+            return
+        try:
+            checked = citation_check.verify(result, self._citation_index())
+        except Exception:  # noqa: BLE001 — el verificador nunca rompe la respuesta
+            return
+        self.last_citations_total += checked.total
+        self.last_citations_missing += checked.missing
+        self.last_citations_ok += checked.ok
+        self.last_citations_symbol_far += checked.symbol_far
+        self.last_citations_symbol_absent += checked.symbol_absent
+        self.last_citation_items.extend(checked.items)
 
     def clear_session(self) -> None:
         """Olvida el historial de la sesión (REPL /clear), incluida la investigación oculta."""

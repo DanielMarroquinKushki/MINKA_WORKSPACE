@@ -1,5 +1,37 @@
 # Cambios
 
+## 0.4.1 — modo libre completo: contexto vivo, citas informativas y /modo visible
+
+Huellas sin cambio: `prompt_hash` del guiado aabeff39c4ee / a447c50efa60 y `minga_hash` 1326b8d6cd35. Lo nuevo viaja
+en el mensaje user o en presentación, nunca en el prompt de sistema ni en las herramientas de Minga. Sin dependencias
+nuevas.
+
+- **Contexto vivo en libre** (`Orchestrator._run_free`): el mismo bloque del guiado (`_live_block`, proyecto activo)
+  va en el mensaje user de Minga y lo redacta `BaseAgent` como el resto.
+- **Citas informativas** (`Orchestrator._check_free_citations`): `citation_check.verify` sobre la respuesta de Minga,
+  sin bloquear y sin marcar el texto, que se devuelve y se guarda tal cual. Los conteos van al registro
+  (`citations_total/ok/missing/…`) y los ítems colorean las citas en modo render. El pie de libre separa lo verificado
+  del criterio: `libre · N/M citas ✓ · K no encontradas · resto: criterio · $X esta respuesta · $Y/$Z en la sesión
+  libre`; sin citas, `sin citas · todo es criterio`.
+- **`/modo` visible**: en `shell.SHORTCUTS` (barra inferior), en la línea de comandos del arranque y en "También:" de
+  `/ayuda`, solo en modo render (TTY y presentación). En crudo, `--plain`, `--quiet`, `--json-out` y bridge esas
+  líneas son las de 0.4.0.
+- **Barra**: el segmento "modo libre" tiene su clase de color (`bottom-toolbar.mode`); en 0.4.0 corría los colores de
+  los segmentos siguientes.
+- **CLAUDE.md**: sección del modo libre.
+- Tests (`tests/test_minga_041.py`, modelo simulado, $0.00): huellas del guiado y de Minga fijas; llave AWS sintética
+  en el contexto vivo que no llega al cliente y nunca va al system; pie con 1/2 citas, una no encontrada y una
+  afirmación sin verificar que no bloquea ni altera el texto; pie sin citas; `/modo` en arranque y barra solo en
+  render, crudo sin cambios; `/ayuda` con `/modo` solo en render; colores de la barra. Se actualizan dos tests
+  previos por diseño: el pie de 0.4.0 (ahora con citas) y la barra de `test_shell_nivel2.py` (ahora con `/modo`).
+
+### Límites
+
+- El verificador de libre solo comprueba citas `archivo:línea`; el verificador de afirmaciones (cifras,
+  identificadores, ADR) no corre en libre.
+- El contexto vivo es el del proyecto activo cargado una vez por sesión; cambiar de proyecto en caliente sigue fuera.
+- Una cita marcada como no encontrada no se señala en el texto en modo crudo: solo cuenta en el pie.
+
 ## 0.4.0 — modo libre "Minga": agente conversacional sin router ni planner
 
 `prompt_hash` del modo guiado sin cambio (aabeff39c4ee / a447c50efa60): `compute_prompt_hash` sigue leyendo

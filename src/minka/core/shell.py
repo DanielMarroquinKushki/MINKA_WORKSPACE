@@ -18,7 +18,7 @@ from rich.table import Table
 from rich.text import Text
 
 TAGLINE = "minga: trabajo en equipo entre personas y agentes sobre tu código"
-SHORTCUTS = "/ayuda /status /detalle /bien /mal /buscar /grep /leer /copiar"
+SHORTCUTS = "/ayuda /status /modo /detalle /bien /mal /buscar /grep /leer /copiar"
 PROMPT_END = "› "
 MIXED_BRANCHES = "ramas mixtas"
 BRANCH_TIMEOUT = 2.0  # segundos por repo (git de solo lectura)
@@ -97,6 +97,7 @@ TOOLBAR_STYLE = {
     "bottom-toolbar": "noreverse bg:ansiblack ansigray",
     "bottom-toolbar.text": "noreverse",
     "bottom-toolbar.project": "noreverse bold ansicyan",
+    "bottom-toolbar.mode": "noreverse bold ansigreen",
     "bottom-toolbar.repo": "noreverse ansiyellow",
     "bottom-toolbar.turns": "noreverse ansigray",
     "bottom-toolbar.cost": "noreverse ansimagenta",
@@ -116,10 +117,14 @@ _SEGMENT_CLASSES = ("project", "repo", "turns", "cost", "keys")
 def toolbar_segments(text: str) -> list[tuple[str, str]]:
     """El texto de la barra partido por " · " como pares (clase, texto) para prompt_toolkit; mismo contenido."""
     parts = text.split(" · ")
-    if len(parts) < len(_SEGMENT_CLASSES):  # sin repo: el segundo hueco no es repo
+    has_mode = len(parts) > 1 and parts[1].startswith("modo ")  # 0.4.1: el segmento del modo libre tiene su clase
+    rest = parts[1:] if not has_mode else parts[2:]
+    if len(rest) + 1 < len(_SEGMENT_CLASSES):  # sin repo: el segundo hueco no es repo
         classes = [c for c in _SEGMENT_CLASSES if c != "repo"]
     else:
         classes = list(_SEGMENT_CLASSES)
+    if has_mode:
+        classes.insert(1, "mode")
     out: list[tuple[str, str]] = []
     for i, part in enumerate(parts):
         if i:

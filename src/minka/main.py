@@ -419,7 +419,7 @@ def _run_local_command(line: str) -> None:
         print(sin_modelo.LABEL)
 
 
-def _print_ayuda(orchestrator) -> None:
+def _print_ayuda(orchestrator, render_mode: bool = False) -> None:
     """/ayuda: guía contextual a coste cero (core/ayuda.py). Sin modelo, sin router; si el dibujo falla, una línea
     fija y el error en render.RENDER_ERRORS."""
     from rich.text import Text
@@ -430,7 +430,7 @@ def _print_ayuda(orchestrator) -> None:
         project = getattr(config, "ACTIVE_PROJECT", None)
         branches = orchestrator.refresh_branches() if hasattr(orchestrator, "refresh_branches") else None
         live = orchestrator.live_context() if hasattr(orchestrator, "live_context") else None
-        lines = ayuda.build(config, project, branches, live)
+        lines = ayuda.build(config, project, branches, live, render_mode=render_mode)
         console.print(Text(ayuda.TITLE, style="bold"))
         for line in lines:
             console.print(Text(line, style="dim" if line.startswith(("También:", "Última sesión")) else ""))
@@ -1226,8 +1226,9 @@ def main(
         keys = " Enter envía; Alt+Enter, salto de línea." if reader.tty else ""
         # Dos líneas desde la columna 0: la segunda ya no nace del corte por ancho de una sola línea larga.
         console.print(f"[dim]Escribe tu pedido en español.{keys}[/dim]")
+        modo = " /modo," if nivel2 and reader.tty else ""  # 0.4.1: solo en modo render; crudo, el de siempre
         console.print(
-            "[dim]Comandos: /ayuda, /status, /persona, /clear, /detalle, /blame, /buscar, /grep, /leer, /copiar, /bien, /mal, salir.[/dim]\n"
+            f"[dim]Comandos: /ayuda, /status, /persona,{modo} /clear, /detalle, /blame, /buscar, /grep, /leer, /copiar, /bien, /mal, salir.[/dim]\n"
         )
         try:
             while True:
@@ -1265,7 +1266,7 @@ def main(
                     console.print(blame_text(user_input[6:].strip()), markup=False, highlight=False, soft_wrap=True)
                     continue
                 if low == "/ayuda":
-                    _print_ayuda(orchestrator)
+                    _print_ayuda(orchestrator, render_mode=nivel2 and reader.tty)
                     continue
                 if low == "/persona":
                     _print_persona()  # solo lectura: no escribe nada ni llama al modelo
@@ -1405,15 +1406,29 @@ def _switch_mode(orchestrator, arg: str) -> None:
 
 
 def _print_free_footer(orchestrator) -> None:
-    """Pie del modo libre (0.4.0): solo costo de la respuesta y gasto de la sesión libre. Sin verificador de citas."""
+    """Pie del modo libre: citas verificadas (0.4.1, informativo), costo de la respuesta y gasto de la sesión libre."""
     record = getattr(orchestrator, "last_run_record", None) or {}
     cost = record.get("cost_usd")
     budget_state = getattr(orchestrator, "free_budget", None)
     spent = float(getattr(budget_state, "session_usd", 0.0) or 0.0)
     ceiling = float(getattr(budget_state, "ceiling", 0.0) or 0.0)
     shown = f"${cost:.4f}" if isinstance(cost, (int, float)) else "sin precio"
-    console.print(f"libre · {shown} esta respuesta · ${spent:.2f}/${ceiling:.2f} en la sesión libre",
-                  markup=False, highlight=False, style="dim")
+    console.print(f"libre · {free_citations_text(record)} · {shown} esta respuesta · ${spent:.2f}/${ceiling:.2f} "
+                  "en la sesión libre", markup=False, highlight=False, style="dim")
+
+
+def free_citations_text(record: dict) -> str:
+    """Pie de citas del modo libre (0.4.1): lo verificado contra REPOS separado del criterio del modelo."""
+    total = int(record.get("citations_total") or 0)
+    if not total:
+        return "sin citas · todo es criterio"
+    ok = int(record.get("citations_ok") or 0)
+    missing = int(record.get("citations_missing") or 0)
+    parts = [f"{ok}/{total} citas ✓"]
+    if missing:
+        parts.append(f"{missing} no encontrada{'s' if missing != 1 else ''}")
+    parts.append("resto: criterio")
+    return " · ".join(parts)
 
 
 def _print_persona() -> None:

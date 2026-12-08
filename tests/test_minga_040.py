@@ -292,5 +292,6 @@ def test_modo_en_el_repl_cambia_y_libre_solo_muestra_pie_de_costo(monkeypatch):
     assert "Modo guiado. Cambia con /modo libre" in flat and "Modo desconocido: turbo." in flat
     assert "Modo libre: conversas con Minga" in flat and "Modo guiado: router y agentes" in flat
     assert orch.runs == [(minga.MODE_FREE, "hola"), (minga.MODE_GUIDED, "analiza X")]
-    assert "libre · $0.0123 esta respuesta · $0.00/$10.00 en la sesión libre" in flat
+    # 0.4.1: el pie de libre añade el conteo de citas antes del costo
+    assert "libre · sin citas · todo es criterio · $0.0123 esta respuesta · $0.00/$10.00 en la sesión libre" in flat
     assert checked == ["Respuesta de Minga."]  # el verificador de ausencias solo corrió en guiado

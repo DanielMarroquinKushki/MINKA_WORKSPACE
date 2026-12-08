@@ -116,8 +116,9 @@ def no_knowledge_lines(project: str) -> list[str]:
     ]
 
 
-def build(config, project: str | None, branches=None, live=None) -> list[str]:
-    """Líneas de /ayuda, ya redactadas para pantalla. `live` es el LiveContext de la sesión (o None)."""
+def build(config, project: str | None, branches=None, live=None, render_mode: bool = False) -> list[str]:
+    """Líneas de /ayuda, ya redactadas para pantalla. `live` es el LiveContext de la sesión (o None). `render_mode`
+    (0.4.1) añade /modo a la línea "También:"; en crudo la ayuda es la de siempre."""
     if not project:
         return [NO_PROJECT]
     resume = checkpoint.detail_lines(checkpoint.load(config, project))  # 0.3.1; [] sin punto de control
@@ -139,5 +140,6 @@ def build(config, project: str | None, branches=None, live=None) -> list[str]:
         lines.append("Próximo paso: sin sección en el contexto vivo (active-context/<proyecto>.md).")
     lines.append("Preguntas sugeridas:")
     lines.extend(f"  · {q}" for q in suggested_questions(project, ticket(live_text), repos, since, first_heading(config, project)))
-    lines.append("También: /status, /persona, /detalle, /bien, /mal, /buscar, /grep, /leer (sin modelo), /copiar, salir.")
+    modo = " /modo," if render_mode else ""
+    lines.append(f"También: /status, /persona,{modo} /detalle, /bien, /mal, /buscar, /grep, /leer (sin modelo), /copiar, salir.")
     return [security.redact_for_screen(plain(ln))[0] for ln in lines]

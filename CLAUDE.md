@@ -129,6 +129,17 @@ quedamos?" al abrir la sesión responde con el contexto vivo sin modelo.
   No lo escriben el bridge, `evals quality` ni MINKA_PRIVATE=1. Al abrir el REPL en modo render con TTY, si existe el
   del proyecto activo, sale una línea "↩ Retomando la sesión del …" y `/ayuda` muestra el detalle; en crudo, plain,
   `--quiet`, `--json-out`, bridge o sin TTY no se muestra nada. Uno por proyecto: el de otro nunca aparece.
+- **Modo libre "Minga" (0.4.0-0.4.1, `core/minga.py`, `core/agents/minga_agent.py`)**: asistente conversacional del
+  REPL, sin router, planner ni perfiles. `/modo libre` entra, `/modo guiado` vuelve y `/modo` dice el actual; arranca en
+  guiado, que no cambia. Minga solo lee y busca (`MINGA_TOOLS`: read_file, list_files, grep_code, find_interface,
+  find_usages, semantic_search, más list_repos); las de escritura se descartan aunque se listen y no delega. Recibe en
+  el mensaje user el contexto vivo del proyecto activo, su historial propio y la persona, todo redactado. Topes propios:
+  `MINGA_MAX_ITERATIONS` (12) vueltas y `MINGA_SESSION_MAX_USD` (10) por sesión en un BudgetGate aparte. Hash propio:
+  modelo (`MINGA_MODEL`), prompt (`minga_agent`) y herramientas viven fuera de `MODELS`, `AGENT_TOOLS` y
+  `PROMPT_NAMES`, así que el `prompt_hash` del guiado no se mueve; su huella va en `minga_hash` (motor: 1326b8d6cd35),
+  solo en corridas libres. Fuente y router `libre`, fuera de las medianas del estimado. Las citas se verifican en modo
+  informativo: el texto no se marca y el pie dice "N/M citas ✓ · resto: criterio" con el costo. `/modo` aparece en la
+  barra, el arranque y `/ayuda` solo en modo render.
 - **0.2.10**: duraciones en forma de código (`Evidence.support_duration`: `N * time.Second`, `ExpiresIn: N`, …), salud
   con `HEALTH_MIN_RUNS`, `remove_orphan_locks` en rotación y purga, conftest que limpia toda variable que la app lea
   sin prefijo y aísla git, CI en `checkout@v7` / `setup-uv@v10.4.0`. Límites en `CHANGELOG.md` → 0.2.10: 10 marcas de
