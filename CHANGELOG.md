@@ -1,5 +1,37 @@
 # Cambios
 
+## 0.2.33 — "Ya informado en esta sesión": el segundo pedido no repite lo entregado
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): solo el mensaje de usuario y los bloques de usuario de
+`response_profile.py`; ningún system prompt, schema, router, planner, verificador, ApprovalGate, tope ni costo cambia.
+`trim_result` y el sufijo "Repite el análisis anterior" de `inherit_repo` quedan como estaban. Sin dependencias nuevas.
+
+- **Bloque "Ya informado en esta sesión (no repetir)"** (`response_profile.reported_block`): hasta 6 viñetas con los
+  temas de las secciones Hallazgos y Riesgos de los turnos previos útiles (hasta `HISTORY_MAX_TURNS`), sin citas
+  archivo:línea, sin código inline, sin identificadores (snake_case, camelCase, rutas, `func()`) ni cifras (con su
+  unidad), sin conectores colgantes, únicas y de hasta 90 caracteres; una viñeta que pierde más de la mitad de su
+  texto al limpiarla, o que con dos o más recortes queda con menos de 8 palabras (era un identificador), se omite en
+  vez de quedar sin sentido. Reconoce títulos `##` y "N) **texto**". El orquestador lo construye desde la memoria
+  (`_reported_block`) y el agente lo inserta en el mensaje user junto al contexto vivo, después del historial y antes
+  del pedido, pasado por `_redact_input`; un solo uso por corrida y fuera de logs y métricas. Sin turno previo útil (o
+  sin Hallazgos/Riesgos en él) no se añade nada y el mensaje es byte-idéntico al de 0.2.32.
+- **Bloques exploratorio y decisión** (`user_block(..., reported=True)`): con el bloque presente añaden "No repitas lo
+  ya informado; si una sección (Hallazgos, Riesgos, Qué falta) no tiene nada nuevo, escribe una sola línea: Sin
+  novedades respecto al turno anterior. En ese caso no aplican los mínimos de esas secciones; Conclusión y la
+  recomendación final se mantienen." Breve, reporte y completo no cambian; sin el bloque, todo idéntico a hoy.
+- Tests (`tests/test_ya_informado.py`, modelo simulado, $0.00): bloque con temas y sin citas, cifras, código ni
+  identificadores; ausente sin turno útil, sin agentes o sin Hallazgos/Riesgos; tope de 6; duplicados; títulos "N) **…**";
+  `max_turns`; nota solo en exploratorio/decisión y compatible con la voz; mensaje user real con el bloque redactado
+  (llave AWS sintética) en el orden contexto vivo → ya informado → pedido → perfil con nota; sin bloque (atributo
+  ausente o vacío) byte-idéntico a la fórmula de 0.2.32 y system igual; perfil breve con bloque sin nota; prompt_hash
+  calculable; el orquestador construye el bloque desde la memoria e ignora turnos no útiles.
+
+### Límites
+
+- El bloque resume por forma: toma viñetas de secciones tituladas Hallazgos/Riesgos; una respuesta sin esas secciones
+  (perfil breve, prosa) no aporta nada y el segundo turno se comporta como hoy.
+- "Sin novedades respecto al turno anterior" depende de que el modelo siga la nota; no se verifica ni se fuerza.
+
 ## 0.2.32 — enrutamiento: fallo descrito → debug y logs de AWS fuera del alcance
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): solo reglas deterministas de `router.py`; `planner.py`,

@@ -385,6 +385,12 @@ class BaseAgent(ABC):
             user_content = f"{recalled}\n\n{task}" if recalled else task
             # Contexto vivo del proyecto: primer bloque del mensaje user, nunca en el system.
             # Un solo uso por run; no entra en _log, _remember ni en la memoria compartida.
+            # "Ya informado en esta sesión" (response_profile.reported_block): junto al contexto vivo, después del
+            # historial (self.conversation) y antes del pedido; un solo uso, redactado, fuera de logs y métricas.
+            reported = self._redact_input(getattr(self, "reported_block", "") or "")
+            self.reported_block = ""
+            if reported:
+                user_content = f"{reported}\n\n---\n\n{user_content}"
             live = self._redact_input(getattr(self, "live_context_block", "") or "")
             self.live_context_block = ""
             if live:
@@ -398,7 +404,7 @@ class BaseAgent(ABC):
             # Perfil breve + voz: bloque al final del mensaje user, nunca en el system (el prefijo
             # cacheado y la línea base de prompts quedan intactos). Un solo uso por run.
             block = response_profile.user_block(
-                getattr(self, "response_profile", None) or "", getattr(self, "voice", None)
+                getattr(self, "response_profile", None) or "", getattr(self, "voice", None), reported=bool(reported)
             )
             self.response_profile = None
             if block:

@@ -352,6 +352,14 @@ class Orchestrator:
             self._context_dates_cache = (project, claim_check.load_context_dates(base))
         return self._context_dates_cache[1]
 
+    def _reported_block(self) -> str:
+        """Bloque "Ya informado en esta sesión" (0.2.33) con los turnos previos útiles, hasta HISTORY_MAX_TURNS;
+        vacío sin turno útil. Nunca rompe la corrida."""
+        try:
+            return response_profile.reported_block(self.memory.turns, max_turns=self.memory.max_turns)
+        except Exception:  # noqa: BLE001
+            return ""
+
     def refresh_branches(self) -> repo_branches.RepoBranches:
         """Foto de ramas de REPOS (git de solo lectura, sin red); se renueva una vez por corrida."""
         self.branches = repo_branches.RepoBranches(getattr(config, "REPOS", {}) or {})
@@ -642,6 +650,7 @@ class Orchestrator:
         console.print(render.dim_line(f"{name} · {request[:80]}"))
         agent.show_banner = False
         agent.live_context_block = self._live_block()
+        agent.reported_block = self._reported_block()
         agent.decisions_block = self._decisions_block(request)
         agent.voice = None  # forzado: sin voz
         self.last_profile = getattr(self, "forced_profile", None) or response_profile.profile_for(
@@ -1007,6 +1016,7 @@ class Orchestrator:
                 agent.conversation = self.memory.as_messages()
                 agent.show_banner = len(plan) > 1
                 agent.live_context_block = self._live_block()
+                agent.reported_block = self._reported_block()
                 agent.decisions_block = self._decisions_block(request)
                 agent.voice = self.voice
                 agent.trace = self.trace

@@ -96,6 +96,24 @@ VOICE_BLOCKS = {
     ),
 }
 
+# "Ya informado en esta sesión" (0.2.33): temas de Hallazgos y Riesgos de los turnos previos útiles, sin citas,
+# cifras ni identificadores; va en el mensaje user junto al contexto vivo, nunca en el system.
+REPORTED_HEAD = "Ya informado en esta sesión (no repetir):"
+REPORTED_MAX_ITEMS = 6
+REPORTED_ITEM_CHARS = 90
+REPORTED_MIN_CHARS = 12
+NO_REPEAT_NOTE = (
+    "No repitas lo ya informado; si una sección (Hallazgos, Riesgos, Qué falta) no tiene nada nuevo, escribe una "
+    "sola línea: Sin novedades respecto al turno anterior. En ese caso no aplican los mínimos de esas secciones; "
+    "Conclusión y la recomendación final se mantienen."
+)
+NO_REPEAT_PROFILES = (PROFILE_EXPLORE, PROFILE_DECISION)
+_TOPIC_SECTION_RE = re.compile(r"hallazgos|riesgos", re.IGNORECASE)
+_ITEM_BULLET_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
+_INLINE_CODE_RE = re.compile(r"`[^`]*`")
+_IDENTIFIER_RE = re.compile(r"\b(?:[A-Za-z]+_[A-Za-z_]+|[a-z]+[A-Z]\w+|[\w.-]+/[\w./-]+|\w+\(\))")
+_NUMBER_RE = re.compile(r"\b\d[\d.,:/-]*\b")
+
 BOUNDED_NOTE = "_Respuesta acotada; pide 'en detalle' para ampliar._"
 BOUNDED_PROFILES = (PROFILE_BRIEF, PROFILE_EXPLORE, PROFILE_DECISION)
 
@@ -142,8 +160,9 @@ def voice_block(voice: str | None, profile: str) -> str:
     return VOICE_BLOCKS.get(str(voice).strip().lower(), "")
 
 
-def user_block(profile: str, voice: str | None = None) -> str:
-    """Texto que se añade al mensaje user; vacío en el perfil completo."""
+def user_block(profile: str, voice: str | None = None, reported: bool = False) -> str:
+    """Texto que se añade al mensaje user; vacío en el perfil completo. `reported`: hay bloque "Ya informado"
+    en el mensaje → exploratorio y decisión piden no repetir (NO_REPEAT_NOTE); sin él, idéntico a siempre."""
     if profile == PROFILE_BRIEF:
         block = BRIEF_BLOCK
     elif profile == PROFILE_EXPLORE:
@@ -154,8 +173,70 @@ def user_block(profile: str, voice: str | None = None) -> str:
         block = REPORT_BLOCK
     else:
         return ""
+    if reported and profile in NO_REPEAT_PROFILES:
+        block = f"{block}\n{NO_REPEAT_NOTE}"
     extra = voice_block(voice, profile)
     return f"{block}\n{extra}" if extra else block
+
+
+_UNIT_NUMBER_RE = re.compile(r"\b\d[\d.,:/-]*\s*(?:ms|s|seg|segundos|min|veces|%|usd|kb|mb)?\b", re.IGNORECASE)
+_EMPTY_PARENS_RE = re.compile(r"\([^\w()]*\w{0,2}[^\w()]*\)")
+_CONNECTOR = r"(?:en|con|de|del|a|al|y|o|u|e|por|para|desde|hasta|ver|sobre|ante|tras|sin|entre)"
+_DANGLING_RE = re.compile(rf"\b{_CONNECTOR}\b\s*(?=[,.;:)]|$|\b{_CONNECTOR}\b)")
+REPORTED_MIN_KEEP_RATIO = 0.5  # una viñeta que pierde más de la mitad de su texto era un identificador: se omite
+REPORTED_MIN_WORDS_AFTER_CUTS = 8  # con 2+ recortes (citas, código, identificadores, cifras) exige al menos estas palabras
+
+
+def _reported_item(text: str) -> str:
+    """Viñeta sin citas, código inline, identificadores (snake_case, camelCase, rutas, func()) ni cifras, y sin los
+    conectores que quedan colgando. Se omite si pierde más de la mitad del texto o si, con dos o más recortes, le
+    quedan menos de REPORTED_MIN_WORDS_AFTER_CUTS palabras: era una viñeta centrada en un identificador."""
+    base, cuts = CITATION_RE.subn("", text)
+    base = base.replace("**", "").replace("__", "").strip()
+    t = base
+    for rx in (_INLINE_CODE_RE, _IDENTIFIER_RE, _UNIT_NUMBER_RE):
+        t, n = rx.subn("", t)
+        cuts += n
+    t = re.sub(r"\s*[=→]\s*", " ", t)
+    t = _EMPTY_PARENS_RE.sub("", t)
+    for _ in range(4):  # "en con ." → "en ." → "."
+        t = _DANGLING_RE.sub("", t)
+    t = re.sub(r"\s+([,.;:)])", r"\1", t)
+    t = re.sub(r"[,;:]+\s*([.,;:])", r"\1", t)  # ", ." → "."
+    t = re.sub(r"\s{2,}", " ", t).strip(" -–—,;:")
+    if len(t) < REPORTED_MIN_CHARS or len(t) < REPORTED_MIN_KEEP_RATIO * len(base):
+        return ""
+    if cuts >= 2 and len(t.split()) < REPORTED_MIN_WORDS_AFTER_CUTS:
+        return ""
+    if len(t) > REPORTED_ITEM_CHARS:
+        t = t[: REPORTED_ITEM_CHARS - 1].rstrip() + "…"
+    return t
+
+
+def reported_block(turns, max_turns: int | None = None, max_items: int = REPORTED_MAX_ITEMS) -> str:
+    """Bloque "Ya informado en esta sesión" a partir de los turnos previos útiles (hasta `max_turns`): viñetas de
+    las secciones Hallazgos y Riesgos ya entregadas, limpias y únicas, hasta `max_items`. Vacío si no hay nada."""
+    from minka.core import render
+
+    useful = [t for t in (turns or []) if getattr(t, "useful", False) and getattr(t, "agents", None) and getattr(t, "result", "")]
+    if max_turns:
+        useful = useful[-max_turns:]
+    items: list[str] = []
+    for turn in useful:
+        _, sections = render.split_sections(turn.result)
+        for title, body in sections:
+            if not title or not _TOPIC_SECTION_RE.search(title):
+                continue
+            for line in body.splitlines():
+                if not _ITEM_BULLET_RE.match(line):
+                    continue
+                item = _reported_item(_ITEM_BULLET_RE.sub("", line, count=1))
+                if item and item not in items:
+                    items.append(item)
+    items = items[:max_items]
+    if not items:
+        return ""
+    return REPORTED_HEAD + "\n" + "\n".join(f"- {item}" for item in items)
 
 
 def is_offer_line(line: str) -> bool:
