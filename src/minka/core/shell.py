@@ -77,9 +77,12 @@ def fit(text: str, width: int | None) -> str:
     return text[: max(width - 1, 1)] + "…"
 
 
-def toolbar_text(*, project: str | None, repo: tuple[str, str] | None, turns: int, session_usd: float, ceiling: float, width: int | None = None) -> str:
-    """Barra inferior: proyecto · repo@rama · turnos · gasto/tope · atajos. Se recalcula en cada redibujo."""
+def toolbar_text(*, project: str | None, repo: tuple[str, str] | None, turns: int, session_usd: float, ceiling: float, width: int | None = None, mode: str | None = None) -> str:
+    """Barra inferior: proyecto · [modo] · repo@rama · turnos · gasto/tope · atajos. Se recalcula en cada redibujo.
+    `mode` (0.4.0) solo lo pasa el modo libre: en guiado la barra es la de siempre."""
     parts = [project or "sin proyecto"]
+    if mode:
+        parts.append(f"modo {mode}")
     if repo:
         parts.append(f"{repo[0]}@{repo[1]}")
     parts.append(f"{turns} turno{'s' if turns != 1 else ''}")

@@ -241,6 +241,14 @@ VOICE = os.getenv("VOICE", "cercana").strip().lower() or "cercana"
 PERSONA_FILENAME = "persona.py"
 PERSONA_DEFAULTS = {"tono": "neutral", "profundidad": "normal", "idioma": "es", "riesgo": "equilibrado"}
 PERSONA = None
+# Modo libre "Minga" (core/minga.py, 0.4.0): agente conversacional sin router, planner ni perfiles. Su modelo, sus
+# herramientas y sus topes viven aparte, FUERA de MODELS y AGENT_TOOLS: el prompt_hash del modo guiado no los lee y
+# Minga tiene su propia huella (minga_hash). Herramientas solo de lectura y búsqueda; las de escritura se descartan
+# aunque se listen. MINGA_MODEL vacío = DEFAULT_MODEL. Topes propios: vueltas por respuesta y USD por sesión libre.
+MINGA_MODEL = os.getenv("MINGA_MODEL", "").strip() or None
+MINGA_TOOLS = ["read_file", "list_files", "grep_code", "find_interface", "find_usages", "semantic_search"]
+MINGA_MAX_ITERATIONS = int(os.getenv("MINGA_MAX_ITERATIONS", "12"))
+MINGA_SESSION_MAX_USD = float(os.getenv("MINGA_SESSION_MAX_USD", "10.0"))
 # Historial de decisiones (core/memory/decisions.py): hasta N entradas del decisions_log.md del
 # proyecto elegidas por términos del pedido, con tope de tokens; va en el mensaje user.
 CONTEXT_DECISIONS_ENABLED = os.getenv("CONTEXT_DECISIONS_ENABLED", "true").strip().lower() in ("1", "true", "yes")

@@ -24,6 +24,9 @@ SCOPE_NOTE = "(sin planner/4R)"
 
 # Fuentes que solo se ven pidiéndolas con --source (evaluaciones, no uso real).
 EXCLUDED_SOURCES = frozenset({"eval_quality"})
+# 0.4.0: las corridas del modo libre (fuente "libre", core/minga.py) no entran en las medianas del estimado previo.
+# Va aparte de EXCLUDED_SOURCES para no mover SOURCE_FILTER ni la línea base de `stats --salud`.
+MEDIAN_EXCLUDED_SOURCES = EXCLUDED_SOURCES | {"libre"}
 
 TOKEN_KEYS = (
     "requests",
@@ -213,6 +216,7 @@ def build_run_record(
     estimate_shown: bool = False,
     profile: str | None = None,
     absences: dict | None = None,
+    minga_hash: str | None = None,
 ) -> dict:
     per_agent = []
     cost = base = 0.0
@@ -230,7 +234,7 @@ def build_run_record(
             cost += c
             base += baseline_usd(u) or 0.0
     totals = usage.get("totals") or {}
-    return {
+    record = {
         "run_id": run_id,
         "ts": datetime.now(timezone.utc).isoformat(),
         "source": source,
@@ -311,6 +315,9 @@ def build_run_record(
         "baseline_usd": round(base, 6) if priced else None,
         "pricing_version": PRICING_VERSION,
     }
+    if minga_hash is not None:  # 0.4.0: solo en corridas del modo libre; las guiadas no cambian de forma
+        record["minga_hash"] = minga_hash
+    return record
 
 
 def run_cost_usd(usage: dict) -> float:
@@ -330,7 +337,7 @@ def route_median_counts(month: str | None = None, cfg=None, by_steps: bool = Fal
     try:
         records = [
             r for r in read_run_records(month=month or local_day("%Y-%m"), cfg=cfg)
-            if r.get("ok") and r.get("source") not in EXCLUDED_SOURCES and r.get("cost_usd") is not None
+            if r.get("ok") and r.get("source") not in MEDIAN_EXCLUDED_SOURCES and r.get("cost_usd") is not None
         ]
     except Exception:  # noqa: BLE001
         return {}

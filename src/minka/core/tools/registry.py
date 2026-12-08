@@ -518,9 +518,15 @@ class ToolRegistry:
         Go solo con STACK=go y las PCI solo con "pci" en COMPLIANCE; los ejemplos '.go' de
         los schemas se traducen al stack. Con STACK y COMPLIANCE ausentes el resultado es
         byte a byte el de siempre."""
+        return ToolRegistry.schemas_for(list(getattr(config, "AGENT_TOOLS", {}).get(agent_name, [])))
+
+    @staticmethod
+    def schemas_for(names: list[str]) -> list[dict]:
+        """Schemas de una lista de nombres + _ALWAYS_TOOLS, con el filtro y la localización de STACK/COMPLIANCE.
+        `get_tools_for_agent` la usa con AGENT_TOOLS[agente]; el modo libre, con MINGA_TOOLS (0.4.0)."""
         from minka.core import stacks
 
-        names = list(getattr(config, "AGENT_TOOLS", {}).get(agent_name, []))
+        names = list(names)
         names += [n for n in _ALWAYS_TOOLS if n not in names]
         schemas = [_TOOLS[n].to_anthropic() for n in names if n in _TOOLS and stacks.tool_allowed(n)]
         if stacks.stack_name() == "go":

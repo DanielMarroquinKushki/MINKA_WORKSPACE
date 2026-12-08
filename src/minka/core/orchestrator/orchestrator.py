@@ -21,7 +21,7 @@ from rich.panel import Panel
 
 from minka._app import QUIET_ENV, SOURCE_ENV
 from minka.config_loader import config
-from minka.core import metrics, persona, render, retention, security, trace_log
+from minka.core import metrics, minga, persona, render, retention, security, trace_log
 from minka.core.memory import checkpoint
 from minka.core.memory.conversation_memory import ConversationMemory
 from minka.core.memory.live_context import load_live_context, wants_live_context
@@ -140,6 +140,17 @@ class Orchestrator:
         # Freno de gasto (budget.py): gasto de la sesión, ráfaga y estimado previo. El reloj se
         # inyecta en tests (`self.budget.clock`); las medianas por ruta se leen una vez por sesión.
         self.budget = budget.BudgetState()
+        # Modo libre "Minga" (core/minga.py, 0.4.0): arranca en guiado. Libre tiene historial y presupuesto propios
+        # (MINGA_SESSION_MAX_USD, escalón igual al tope) y no toca los del modo guiado.
+        self.mode: str = minga.MODE_GUIDED
+        self.last_mode: str = minga.MODE_GUIDED
+        self.free_memory = ConversationMemory(
+            max_turns=getattr(config, "HISTORY_MAX_TURNS", 5),
+            result_chars=getattr(config, "HISTORY_RESULT_CHARS", 1500),
+        )
+        self.free_budget = budget.BudgetState(
+            ceiling=minga.session_max_usd(), step_usd=minga.session_max_usd(), ceiling_key="MINGA_SESSION_MAX_USD"
+        )
         self.route_medians_fn = lambda: metrics.route_median_counts(by_steps=True)
         self._route_medians: dict[str, tuple[float, int]] | None = None
         self.last_estimate: float | None = None
@@ -320,11 +331,65 @@ class Orchestrator:
         except Exception:  # noqa: BLE001
             return None
 
+    @staticmethod
+    def _minga_hash() -> str | None:
+        try:
+            from minka.core import baseline
+
+            return baseline.minga_hash()
+        except Exception:  # noqa: BLE001 — la huella nunca rompe el registro
+            return None
+
+    @property
+    def free_session_usd(self) -> float:
+        """Gasto acumulado del modo libre en la sesión."""
+        return self.free_budget.session_usd
+
+    def _run_free(self, task: str) -> str:
+        """Modo libre (0.4.0): Minga recibe el mensaje tal cual, sin router, planner, perfil ni verificador. Frena con
+        su propio BudgetGate (tope de USD y ráfaga); la redacción hacia el modelo es la de BaseAgent; la persona aplica."""
+        self.last_router = minga.FREE_ROUTER
+        self.last_reason = "modo libre"
+        self.last_confidence = "alta"
+        self.last_profile = None
+        if self.trace is not None:
+            self.trace.event("route", router=minga.FREE_ROUTER, reason="modo libre", confidence="alta",
+                             agents=[minga.FREE_AGENT], evaluated=[], notices=[], planner_error=None, planner_retries=0)
+        if not (self.quiet or os.getenv(QUIET_ENV)):
+            self._stderr.print(f"modo libre → {minga.FREE_AGENT}", markup=False, highlight=False, style="dim")
+        if self._budget_active():
+            try:
+                self.free_budget.before_agent()
+            except budget.BudgetGate as gate:
+                gate.state = self.free_budget  # el "sí" del REPL ajusta el presupuesto de libre, no el del guiado
+                raise
+        if getattr(config, "USE_BEDROCK", False):
+            ok, msg = config.get_aws_session().ensure_sso_login()
+            if not ok:
+                self.last_run_ok = False
+                return msg
+        agent = self._get_agent(minga.FREE_AGENT)
+        agent.conversation = self.free_memory.as_messages()
+        agent.show_banner = False
+        agent.response_profile = None
+        agent.voice = None
+        agent.persona_block = persona.user_block(getattr(config, "PERSONA", None))
+        agent.trace = self.trace
+        self.last_plan = [minga.FREE_AGENT]
+        result = agent.run(task)
+        self._record_usage(agent)
+        useful = bool((result or "").strip()) and not self._agent_failed(agent)
+        self.free_memory.add(task, [minga.FREE_AGENT], result if useful else "", useful)
+        self.last_response_lines = len(result.splitlines()) if result else 0
+        self.last_raw_result = result
+        return result
+
     def clear_session(self) -> None:
         """Olvida el historial de la sesión (REPL /clear), incluida la investigación oculta."""
         self.memory.clear()
         self.investigations.clear()
         self.consistency.clear()
+        self.free_memory.clear()
 
     def investigation(self, turn: int | None = None) -> dict | None:
         """Investigación oculta del último pedido o del pedido `turn` (1-based en la sesión). Cada
@@ -525,6 +590,11 @@ class Orchestrator:
         cliente Anthropic al importar / en --help)."""
         if name in self._agents:
             return self._agents[name]
+        if name == minga.FREE_AGENT:  # modo libre: fuera de AGENT_NAMES, que alimenta al router del guiado
+            from minka.core.agents.minga_agent import MingaAgent
+
+            self._agents[name] = MingaAgent()
+            return self._agents[name]
 
         from minka.core.agents.architecture_agent import ArchitectureAgent
         from minka.core.agents.debug_agent import DebugAgent
@@ -691,6 +761,7 @@ class Orchestrator:
         forced_profile: str | None = None,
     ) -> str:
         self.last_run_ok = True
+        self.last_mode = minga.MODE_FREE if (self.mode == minga.MODE_FREE and not forced_agent) else minga.MODE_GUIDED
         # Solo con forced_agent (evals reporte): perfil de respuesta fijado por el llamador. Va en el
         # bloque user, nunca en el system: prompt_hash intacto.
         self.forced_profile = forced_profile if forced_profile in response_profile.PROFILES else None
@@ -780,10 +851,11 @@ class Orchestrator:
 
         Best-effort: si falla devuelve {} y el run ya terminó igual.
         """
+        free = getattr(self, "last_mode", minga.MODE_GUIDED) == minga.MODE_FREE
         try:
             record = metrics.build_run_record(
                 run_id=self.last_run_id,
-                source=os.getenv(SOURCE_ENV) or self.source,
+                source=minga.FREE_SOURCE if free else (os.getenv(SOURCE_ENV) or self.source),
                 project=getattr(config, "ACTIVE_PROJECT", None),
                 cwd=metrics.safe_cwd(os.getcwd()),
                 router=self.last_router,
@@ -812,12 +884,13 @@ class Orchestrator:
                 budget_gate=self.last_budget_gate,
                 estimate_shown=self.last_estimate is not None,
                 profile=self.last_profile,
+                minga_hash=self._minga_hash() if free else None,
             )
             self.pending_detalle_views = 0
         except Exception:  # noqa: BLE001
             return {}
         metrics.write_run_record(record)
-        self.budget.after_run(record.get("cost_usd"), had_agent=bool(self.last_plan))
+        (self.free_budget if free else self.budget).after_run(record.get("cost_usd"), had_agent=bool(self.last_plan))
         return record
 
     def _apply_decision(self, decision: router.RouteDecision) -> None:
@@ -856,6 +929,9 @@ class Orchestrator:
         resume: bool,
         forced_agent: str | None,
     ) -> str:
+        # Modo libre (0.4.0): sin router ni planner; el mensaje va directo a Minga.
+        if self.last_mode == minga.MODE_FREE:
+            return self._run_free(task)
         # El historial que antepone main.py no se enruta: solo el pedido actual.
         context, request = router.split_request(task)
         repos = getattr(config, "REPOS", {})

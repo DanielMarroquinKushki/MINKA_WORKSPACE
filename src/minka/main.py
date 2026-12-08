@@ -52,7 +52,7 @@ from typer.core import TyperGroup
 
 from minka._app import APP_NAME, PLAIN_ENV, QUIET_ENV, SOURCE_ENV
 from minka.config_loader import config
-from minka.core import metrics, portapapeles, progress, render, sin_modelo, trace_log
+from minka.core import metrics, minga, portapapeles, progress, render, sin_modelo, trace_log
 from minka.core.orchestrator import budget, router
 
 
@@ -277,7 +277,8 @@ def _resolve_budget_gate(orchestrator, gate, tty: bool) -> bool:
         )
         raise typer.Exit(code=budget.EXIT_CODE)
     if Confirm.ask(gate.question(), default=False):
-        console.print(f"[dim]{orchestrator.budget.allow(gate)}[/dim]")
+        state = getattr(gate, "state", None) or orchestrator.budget  # 0.4.0: el modo libre trae su propio estado
+        console.print(f"[dim]{state.allow(gate)}[/dim]")
         return True
     console.print("[dim]Pedido descartado.[/dim]")
     return False
@@ -1189,11 +1190,22 @@ def main(
             from minka.core import shell
 
             repo_cwd = shell.cwd_repo()
-            reader.toolbar = lambda: shell.toolbar_text(
-                project=getattr(config, "ACTIVE_PROJECT", None), repo=repo_cwd,
-                turns=len(getattr(orchestrator, "memory", [])), session_usd=float(getattr(orchestrator, "session_usd", 0.0) or 0.0),
-                ceiling=float(getattr(getattr(orchestrator, "budget", None), "ceiling", 0.0) or 0.0),
-            )
+            def _toolbar() -> str:
+                if getattr(orchestrator, "mode", None) == minga.MODE_FREE:  # 0.4.0: modo y gasto de libre
+                    return shell.toolbar_text(
+                        project=getattr(config, "ACTIVE_PROJECT", None), repo=repo_cwd,
+                        turns=len(getattr(orchestrator, "free_memory", [])),
+                        session_usd=float(getattr(orchestrator, "free_session_usd", 0.0) or 0.0),
+                        ceiling=float(getattr(getattr(orchestrator, "free_budget", None), "ceiling", 0.0) or 0.0),
+                        mode=minga.MODE_FREE,
+                    )
+                return shell.toolbar_text(
+                    project=getattr(config, "ACTIVE_PROJECT", None), repo=repo_cwd,
+                    turns=len(getattr(orchestrator, "memory", [])), session_usd=float(getattr(orchestrator, "session_usd", 0.0) or 0.0),
+                    ceiling=float(getattr(getattr(orchestrator, "budget", None), "ceiling", 0.0) or 0.0),
+                )
+
+            reader.toolbar = _toolbar
             branches_now: dict = {}
 
             def _refresh_prompt() -> None:
@@ -1258,6 +1270,9 @@ def main(
                 if low == "/persona":
                     _print_persona()  # solo lectura: no escribe nada ni llama al modelo
                     continue
+                if low == "/modo" or low.startswith("/modo "):
+                    _switch_mode(orchestrator, low[5:].strip())  # 0.4.0: libre | guiado; sin modelo
+                    continue
                 if sin_modelo.is_local_command(user_input):
                     _run_local_command(user_input)  # coste cero: no va al modelo ni suma turnos
                     continue
@@ -1274,7 +1289,10 @@ def main(
                     console.print(f"[yellow]{SHELL_COMMAND_MSG}[/yellow]")  # coste cero: no va al modelo
                     continue
                 # El historial vive en orchestrator.memory: aquí solo viaja el pedido crudo.
-                progress.set_session_cost(getattr(orchestrator, "session_usd", None))  # ya calculado: solo se muestra
+                free_mode = getattr(orchestrator, "mode", None) == minga.MODE_FREE
+                progress.set_session_cost(  # ya calculado: solo se muestra (en libre, el gasto de libre)
+                    getattr(orchestrator, "free_session_usd" if free_mode else "session_usd", None)
+                )
                 try:
                     while True:
                         try:
@@ -1299,8 +1317,11 @@ def main(
                 )
                 console.print()
                 portapapeles.remember(result if isinstance(result, str) else None)
-                _check_absences(orchestrator, result)
-                _print_footer(orchestrator, shown, result if isinstance(result, str) else "")
+                if getattr(orchestrator, "last_mode", None) == minga.MODE_FREE:
+                    _print_free_footer(orchestrator)  # libre: solo pie de costo (el verificador llega en 0.4.1)
+                else:
+                    _check_absences(orchestrator, result)
+                    _print_footer(orchestrator, shown, result if isinstance(result, str) else "")
                 _print_run_summary(orchestrator, quiet, shown=shown)
                 _refresh_prompt()
         except (KeyboardInterrupt, EOFError):
@@ -1357,6 +1378,42 @@ def _print_resume_notice() -> None:
             console.print(checkpoint.notice_line(data), markup=False, highlight=False, style="dim", soft_wrap=True)
     except Exception:  # noqa: BLE001 — el aviso es adicional
         pass
+
+
+MODE_HELP = "Modo {mode}. Cambia con /modo libre (conversación directa con Minga) o /modo guiado (router y agentes)."
+
+
+def _switch_mode(orchestrator, arg: str) -> None:
+    """/modo [libre|guiado] (0.4.0): sin argumento dice el modo actual. Nunca llama al modelo."""
+    current = getattr(orchestrator, "mode", minga.MODE_GUIDED)
+    if not arg:
+        console.print(MODE_HELP.format(mode=current), markup=False, highlight=False)
+        return
+    if arg not in minga.MODES:
+        console.print(f"Modo desconocido: {arg}. {MODE_HELP.format(mode=current)}", markup=False, highlight=False)
+        return
+    orchestrator.mode = arg
+    if arg == minga.MODE_FREE:
+        ceiling = float(getattr(getattr(orchestrator, "free_budget", None), "ceiling", 0.0) or 0.0)
+        console.print(
+            f"Modo libre: conversas con Minga, sin router ni planner. Solo lee y busca; tope ${ceiling:.2f} por sesión "
+            "y su propio historial. /modo guiado para volver.",
+            markup=False, highlight=False,
+        )
+    else:
+        console.print("Modo guiado: router y agentes, como siempre.", markup=False, highlight=False)
+
+
+def _print_free_footer(orchestrator) -> None:
+    """Pie del modo libre (0.4.0): solo costo de la respuesta y gasto de la sesión libre. Sin verificador de citas."""
+    record = getattr(orchestrator, "last_run_record", None) or {}
+    cost = record.get("cost_usd")
+    budget_state = getattr(orchestrator, "free_budget", None)
+    spent = float(getattr(budget_state, "session_usd", 0.0) or 0.0)
+    ceiling = float(getattr(budget_state, "ceiling", 0.0) or 0.0)
+    shown = f"${cost:.4f}" if isinstance(cost, (int, float)) else "sin precio"
+    console.print(f"libre · {shown} esta respuesta · ${spent:.2f}/${ceiling:.2f} en la sesión libre",
+                  markup=False, highlight=False, style="dim")
 
 
 def _print_persona() -> None:

@@ -48,15 +48,21 @@ class BudgetGate(Exception):
     rafaga) o estimado del pedido (estimado); `n`: corridas de la sesión, corridas en ráfaga
     o corridas detrás de la mediana."""
 
-    def __init__(self, kind: str, usd: float, n: int, ceiling: float = 0.0):
+    def __init__(self, kind: str, usd: float, n: int, ceiling: float = 0.0, step: float | None = None,
+                 key: str = "SESSION_MAX_USD"):
         self.kind, self.usd, self.n, self.ceiling = kind, float(usd), int(n), float(ceiling)
+        # Escalón del "sí" y clave del tope (0.4.0: el modo libre usa MINGA_SESSION_MAX_USD); por defecto, los de siempre.
+        self.step, self.key = step, key
         super().__init__(self.line())
+
+    def _step(self) -> float:
+        return session_max_usd() if self.step is None else float(self.step)
 
     def line(self) -> str:
         if self.kind == KIND_SESSION:
             return (
                 f"Tope de sesión: ${self.usd:.2f} gastados en {self.n} corrida(s), "
-                f"tope ${self.ceiling:.2f} (SESSION_MAX_USD)."
+                f"tope ${self.ceiling:.2f} ({self.key})."
             )
         if self.kind == KIND_BURST:
             return (
@@ -69,7 +75,7 @@ class BudgetGate(Exception):
 
     def question(self) -> str:
         if self.kind == KIND_SESSION:
-            return f"¿Subir el tope a ${self.ceiling + session_max_usd():.2f} y seguir?"
+            return f"¿Subir el tope a ${self.ceiling + self._step():.2f} y seguir?"
         if self.kind == KIND_BURST:
             return "¿Seguir y reiniciar el contador de ráfaga?"
         return "¿Lanzar igual?"
@@ -86,11 +92,17 @@ class BudgetState:
     estimate_ok_usd: float = field(default_factory=estimate_confirm_usd)
     burst: int = 0  # corridas con agente seguidas dentro del hueco
     last_agent_end: float | None = None
+    # 0.4.0: escalón del "sí" y clave del tope para estados propios (modo libre). None / SESSION_MAX_USD = los de siempre.
+    step_usd: float | None = None
+    ceiling_key: str = "SESSION_MAX_USD"
+
+    def _step(self) -> float:
+        return session_max_usd() if self.step_usd is None else float(self.step_usd)
 
     def before_agent(self) -> None:
         """Llamar justo antes de crear el primer agente de la corrida. Levanta BudgetGate."""
         if self.ceiling > 0 and self.session_usd >= self.ceiling:
-            raise BudgetGate(KIND_SESSION, self.session_usd, self.runs, self.ceiling)
+            raise BudgetGate(KIND_SESSION, self.session_usd, self.runs, self.ceiling, self.step_usd, self.ceiling_key)
         now = self.clock()
         gap = burst_gap_seconds()
         if self.last_agent_end is not None and gap > 0 and now - self.last_agent_end < gap:
@@ -122,7 +134,7 @@ class BudgetState:
         """El dev dijo "sí": sube el tope un escalón, reinicia la ráfaga o acepta el estimado.
         Devuelve una línea con lo que cambió."""
         if gate.kind == KIND_SESSION:
-            self.ceiling += session_max_usd()
+            self.ceiling += self._step()
             return f"Tope de sesión ahora ${self.ceiling:.2f}."
         if gate.kind == KIND_BURST:
             self.burst = 0

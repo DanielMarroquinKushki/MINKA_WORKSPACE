@@ -1,5 +1,49 @@
 # Cambios
 
+## 0.4.0 — modo libre "Minga": agente conversacional sin router ni planner
+
+`prompt_hash` del modo guiado sin cambio (aabeff39c4ee / a447c50efa60): `compute_prompt_hash` sigue leyendo
+`PROMPT_NAMES`, `AGENT_TOOLS` y `MODELS`, y nada de Minga vive ahí. No se tocan los prompts, schemas, router, planner,
+verificador ni ApprovalGate del guiado. Sin dependencias nuevas.
+
+- **Agente Minga** (`core/agents/minga_agent.py`, `core/minga.py`, `core/prompts/minga_prompt.py`): subclase de
+  `BaseAgent` con prompt conversacional propio (`minga_agent`, sustituible por proyecto), sin perfiles ni secciones
+  obligatorias. Herramientas `MINGA_TOOLS` (read_file, list_files, grep_code, find_interface, find_usages,
+  semantic_search, más list_repos): solo lectura y búsqueda; las de escritura y create_pr_description se descartan
+  aunque se listen. Sin delegación. Se registra en `Orchestrator._get_agent` por `minga.FREE_AGENT`, **no** en
+  `AGENT_NAMES`: esa lista alimenta al router del guiado y añadirla cambiaría sus respuestas.
+- **Huella propia** (`baseline.compute_minga_hash`): la misma función de huella (`_fingerprint`, extraída sin cambiar
+  la entrada del guiado) sobre el prompt, las herramientas y el modelo de Minga (`MINGA_MODEL`, vacío =
+  `DEFAULT_MODEL`). Se guarda en `minga_hash`, campo nuevo que solo llevan las corridas libres.
+- **`/modo libre` y `/modo guiado`** en el REPL; `/modo` dice el actual. Arranca en guiado. En libre, `_run` salta
+  router y planner y manda el mensaje directo a Minga (`_run_free`), con historial propio (`free_memory`, hasta
+  `HISTORY_MAX_TURNS`) y la persona de 0.3.0. En guiado nada cambia.
+- **Topes propios**: `MINGA_MAX_ITERATIONS` (12) vueltas por respuesta y `MINGA_SESSION_MAX_USD` (10) por sesión, en
+  un `BudgetState` aparte (`free_budget`) con su BudgetGate (tope y ráfaga). El "sí" del REPL ajusta ese estado
+  (`gate.state`) y sube el tope de libre un escalón de `MINGA_SESSION_MAX_USD`. `BudgetState`/`BudgetGate` ganan
+  escalón y clave opcionales; sin ellos se comportan como siempre. El costo de libre suma solo al gasto de libre.
+- **Barra y pie**: en libre la barra inferior añade "modo libre" y muestra el gasto y tope de libre; el pie es solo de
+  costo ("libre · $X esta respuesta · $Y/$Z en la sesión libre"). Sin verificador de citas ni de ausencias en libre.
+- **Métricas**: fuente `libre` y router `libre` en el registro; fuera de las medianas del estimado
+  (`metrics.MEDIAN_EXCLUDED_SOURCES`). `EXCLUDED_SOURCES` no cambia, para no mover `SOURCE_FILTER` ni la línea base de
+  `stats --salud`.
+- **Garantías**: traza de corrida (evento `route` con router `libre`) y registro de costo en cada corrida libre. La
+  redacción hacia el modelo es la de `BaseAgent` (pedido, historial, persona, resultados de tools).
+- Tests (`tests/test_minga_040.py`, modelo simulado, $0.00): huella del guiado igual al tocar lo de Minga y huella de
+  Minga propia y estable; `minga_hash` solo en libre; libre no llama a router ni planner; llave AWS sintética que no
+  llega al cliente ni como historial; persona en libre; tope de 12 vueltas (y configurable); tope de USD con su
+  propio estado y el "sí" del REPL; costo de libre fuera de las medianas; sin herramientas de escritura; traza; barra;
+  `/modo` en el REPL con pie solo de costo.
+
+### Límites
+
+- Sin verificador de citas en libre: llega en 0.4.1. Las citas de Minga no se comprueban.
+- `/modo` no aparece en la lista de comandos del arranque, del comando desconocido ni de `/ayuda`, para no cambiar la
+  salida del guiado. Falta decidir si se añade.
+- Libre no escribe punto de control, no usa contexto vivo ni decisiones, y `/detalle` no aplica.
+- Las corridas libres entran en `stats --salud`, separadas por ruta `libre`.
+- El aviso sin TTY del BudgetGate sigue nombrando las claves del guiado.
+
 ## 0.3.1 — retomar al abrir: punto de control por proyecto (cierra la Fase 1 del modo Minga)
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts de sistema, schemas, router, planner,
