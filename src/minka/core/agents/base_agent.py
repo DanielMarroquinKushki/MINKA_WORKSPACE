@@ -381,8 +381,10 @@ class BaseAgent(ABC):
             # Lo que entra al modelo sin pasar por una tool se redacta igual que un tool_result
             # (core/security.py); los conteos se vuelcan a last_usage tras construir el system.
             self._input_redactions = Counter()
-            recalled = self._redact_input(self._recall_memories(task))
-            user_content = f"{recalled}\n\n{task}" if recalled else task
+            # El pedido del usuario se redacta antes de viajar al modelo y a la memoria vectorial (0.2.34).
+            safe_task = self._redact_input(task)
+            recalled = self._redact_input(self._recall_memories(safe_task))
+            user_content = f"{recalled}\n\n{safe_task}" if recalled else safe_task
             # Contexto vivo del proyecto: primer bloque del mensaje user, nunca en el system.
             # Un solo uso por run; no entra en _log, _remember ni en la memoria compartida.
             # "Ya informado en esta sesión" (response_profile.reported_block): junto al contexto vivo, después del
@@ -411,7 +413,8 @@ class BaseAgent(ABC):
                 user_content = f"{user_content}\n\n{block}"
             # Copias: el marcador móvil de caché se pone sobre estos dicts, nunca sobre
             # los del historial compartido que el orquestador deja en self.conversation.
-            messages = [dict(m) for m in (getattr(self, "conversation", None) or [])]
+            # Los pedidos previos (mensajes user de texto del historial) se redactan en la copia (0.2.34).
+            messages = [self._redact_history_message(m) for m in (getattr(self, "conversation", None) or [])]
             messages.append({"role": "user", "content": user_content})
             self.iteration_count = 0
             self.last_usage = self._empty_usage()
@@ -471,7 +474,7 @@ class BaseAgent(ABC):
                     self.last_usage["empty_response"] = 1
                     self._log(task, EMPTY_RESPONSE)
                     return EMPTY_RESPONSE
-                self._remember(task, result)
+                self._remember(safe_task, result)
                 self._log(task, result)
                 return result
 
@@ -584,6 +587,13 @@ class BaseAgent(ABC):
             if acc is None:
                 acc = self._input_redactions = Counter()
             acc.update(counts)
+        return out
+
+    def _redact_history_message(self, message: dict) -> dict:
+        """Copia del mensaje; si es user con texto, redactado. Los bloques (tool_result) ya vienen redactados."""
+        out = dict(message)
+        if out.get("role") == "user" and isinstance(out.get("content"), str):
+            out["content"] = self._redact_input(out["content"])
         return out
 
     def _flush_input_redactions(self) -> None:

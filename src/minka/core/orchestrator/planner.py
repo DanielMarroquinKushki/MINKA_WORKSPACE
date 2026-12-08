@@ -12,6 +12,7 @@ El fallback también sirve para pruebas offline (sin API key).
 from dataclasses import dataclass
 
 from minka.config_loader import config
+from minka.core import security
 from minka.core.prompt_loader import load_system_prompt
 from minka.core.structured import StructuredError
 
@@ -138,6 +139,9 @@ CONTEXT_LABEL = (
 
 
 def _planner_messages(task: str, context: str) -> list[dict]:
+    # Pedido e historial se redactan antes de viajar al modelo (0.2.34), como en BaseAgent; sin secretos, idéntico.
+    task = security.redact(task)[0]
+    context = security.redact(context)[0] if context else context
     if not context:
         return [{"role": "user", "content": task}]
     return [

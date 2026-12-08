@@ -1,5 +1,38 @@
 # Cambios
 
+## 0.2.34 — redacción del pedido, del historial y de la pantalla; `memoria proponer` lee la sesión viva
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts de sistema, schemas, router, planner,
+verificador, ApprovalGate, topes ni costos. Sin patrones nuevos: se reusan `security.redact` y `redact_for_screen`.
+Sin dependencias nuevas.
+
+- **Pedido e historial hacia el modelo** (`BaseAgent.run`): el texto del pedido y los mensajes user de texto del
+  historial (`ConversationMemory.as_messages`) pasan por `_redact_input` antes de la llamada, en todos los modos. Se
+  redacta la copia que viaja: el historial compartido no se muta. Los mensajes assistant y los bloques `tool_result`
+  no se tocan (estos ya venían redactados). Los conteos suman en `security.input_redacted`. Sin secretos, los
+  mensajes son byte-idénticos a los de 0.2.33.
+- **Planner y memoria vectorial**: `planner._planner_messages` pasa el pedido y el historial rotulado por
+  `security.redact` antes de la llamada; las reglas del router siguen viendo el pedido de siempre. La búsqueda y el
+  guardado de la memoria vectorial (mem0, apagada por defecto) reciben el pedido ya redactado.
+- **Pantalla en modo render** (`render.print_response`): la respuesta final pasa por `security.redact_for_screen`
+  antes de dibujarse. El modo crudo (sin TTY, `--plain`, `--quiet`, `--json-out`, bridge) es byte-idéntico.
+- **`memoria proponer`**: ya no crea un orquestador nuevo con cero turnos. Lee los turnos del orquestador del REPL en
+  curso (`main._LIVE_SESSION`, que el REPL fija al abrir y suelta al cerrar). Sin sesión viva en el proceso lo dice
+  en una línea y no genera nada. Aprobar, editar y descartar no cambian.
+- Tests (`tests/test_redaccion_0234.py`, modelo simulado, $0.00): llave AWS y PAN sintéticos en pedido e historial
+  que no llegan al cliente del modelo; historial sin mutar; sin secretos, mensajes de siempre; serial sintético leído
+  de un archivo de código redactado en modo render; crudo, `--quiet`, `--plain` y bridge sin la capa de pantalla;
+  `memoria proponer` con N turnos vivos y sin sesión viva; el REPL registra y suelta su orquestador; llave y PAN en
+  un pedido y un historial que pasan por el planner no llegan a su cliente; la memoria vectorial los recibe redactados.
+
+### Límites
+
+- Las redacciones del planner no tienen contador propio: quedan en el acumulador global de `security` y las recoge
+  el siguiente vaciado.
+- `minka memoria proponer` desde otra terminal es otro proceso y no ve el REPL: avisa y no genera. Las propuestas
+  reales siguen saliendo al cerrar el REPL.
+- Con un secreto en el historial, el contador `input_redacted` lo cuenta en cada corrida que lo reenvía.
+
 ## 0.2.33 — "Ya informado en esta sesión": el segundo pedido no repite lo entregado
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): solo el mensaje de usuario y los bloques de usuario de

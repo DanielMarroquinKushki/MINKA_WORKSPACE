@@ -115,8 +115,9 @@ quedamos?" al abrir la sesión responde con el contexto vivo sin modelo.
   embeddings explícita (ONNX local, nombre `default`) y sin descargas salvo `--permitir-descarga`. Retención:
   agent_runs 14 d (7 privado), copia `.1` con el mismo corte y 14 d, feedback 90 d. `minka doctor --privado`,
   `--limpiar`; `--index-knowledge --sin-team`. `release.sh` falla con el CI en curso salvo `--forzar`.
-  `redact` cubre tools, knowledge del system, contexto vivo, decisiones y recuerdos (`_redact_input`); el pedido y el
-  historial no.
+  `redact` cubre tools, knowledge del system, contexto vivo, decisiones y recuerdos (`_redact_input`) y, desde 0.2.34,
+  el pedido, los mensajes user del historial, la entrada del planner (`planner._planner_messages`) y la de la memoria
+  vectorial. En modo render la respuesta pasa además por `redact_for_screen`; el modo crudo no.
 - **0.2.10**: duraciones en forma de código (`Evidence.support_duration`: `N * time.Second`, `ExpiresIn: N`, …), salud
   con `HEALTH_MIN_RUNS`, `remove_orphan_locks` en rotación y purga, conftest que limpia toda variable que la app lea
   sin prefijo y aísla git, CI en `checkout@v7` / `setup-uv@v10.4.0`. Límites en `CHANGELOG.md` → 0.2.10: 10 marcas de

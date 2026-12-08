@@ -37,6 +37,7 @@ from rich.panel import Panel
 from rich.text import Text
 
 from minka._app import PLAIN_ENV, SOURCE_ENV
+from minka.core import security
 from minka.core.tools.analysis import citations as cit
 
 
@@ -257,10 +258,12 @@ def print_response(
 ) -> None:
     """Respuesta por paneles con color (modo render) o cruda, idéntica a `print_result` (modo crudo).
     Si el dibujo nuevo falla por lo que sea, se imprime con `print_result` (render de 0.2.22 en crudo): el
-    texto del modelo se muestra completo y sin modificar siempre."""
+    texto del modelo se muestra completo siempre. Solo en modo render pasa antes por `security.redact_for_screen`
+    (0.2.34); el modo crudo queda byte-idéntico."""
     if not render:
         print_result(text, console, render=False, rule=rule)
         return
+    text = security.redact_for_screen(text or "")[0]
     try:
         if rule:
             console.rule(style="dim")

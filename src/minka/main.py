@@ -1183,6 +1183,7 @@ def main(
         return
 
     if interactive:
+        _LIVE_SESSION["orchestrator"] = orchestrator  # `memoria proponer` lee de aquí los turnos reales (0.2.34)
         reader = _make_reader()
         if nivel2 and reader.tty:
             from minka.core import shell
@@ -1300,6 +1301,7 @@ def main(
         except (KeyboardInterrupt, EOFError):
             pass
         _propose_memory_on_exit(orchestrator)
+        _LIVE_SESSION.pop("orchestrator", None)
         console.print("\nSesión terminada. Hasta luego.")
 
 
@@ -1340,6 +1342,13 @@ def is_shell_command(line: str, repos: dict | None = None) -> bool:
     return tokens[1] in (repos or {})
 
 
+# Orquestador del REPL en curso (solo en memoria del proceso). Sin REPL vivo no hay turnos que revisar.
+_LIVE_SESSION: dict = {}
+NO_LIVE_SESSION_MSG = (
+    "memoria: no hay sesión viva en este proceso; las propuestas se generan al cerrar el REPL (salir o Ctrl-D)."
+)
+
+
 def _propose_memory_on_exit(orchestrator) -> None:
     """Al cerrar el REPL: propuestas de memoria en cuarentena (nunca escribe en knowledge/team/)."""
     from minka.core.memory import memoria
@@ -1371,16 +1380,18 @@ def _memoria_project(project: str | None) -> str:
     return active
 
 
-@memoria_app.command("proponer", help="Genera propuestas desde la última sesión guardada (solo afirmaciones con cita verificada).")
+@memoria_app.command("proponer", help="Genera propuestas desde la sesión viva del REPL (solo afirmaciones con cita verificada).")
 def memoria_proponer(project: str = typer.Option(None, "--project", help="Proyecto (default: el activo).")):
     from minka.core.memory import memoria
-    from minka.core.orchestrator.orchestrator import Orchestrator
 
     active = _memoria_project(project)
     if not memoria.enabled(config):
         console.print("memoria: apagada (MINKA_PRIVATE=1 o MEMORIA_ENABLED=False); no se genera nada.", markup=False)
         raise typer.Exit(code=0)
-    orch = Orchestrator()
+    orch = _LIVE_SESSION.get("orchestrator")
+    if orch is None or getattr(orch, "memory", None) is None:
+        console.print(NO_LIVE_SESSION_MSG, markup=False)
+        raise typer.Exit(code=0)
     turns = list(orch.memory.turns)
     saved = memoria.propose_from_turns(config, active, turns, orch._citation_index())
     console.print(f"memoria: {len(saved)} propuesta(s) nueva(s) en cuarentena ({len(turns)} turno(s) revisados).", markup=False)
