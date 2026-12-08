@@ -118,6 +118,17 @@ quedamos?" al abrir la sesión responde con el contexto vivo sin modelo.
   `redact` cubre tools, knowledge del system, contexto vivo, decisiones y recuerdos (`_redact_input`) y, desde 0.2.34,
   el pedido, los mensajes user del historial, la entrada del planner (`planner._planner_messages`) y la de la memoria
   vectorial. En modo render la respuesta pasa además por `redact_for_screen`; el modo crudo no.
+- **Persona del usuario (0.3.0, `core/persona.py`)**: archivo global `<DATA_DIR>/persona.py` con `TONO`,
+  `PROFUNDIDAD`, `IDIOMA` y `RIESGO` (defaults en `config.PERSONA_DEFAULTS`); ni el proyecto ni config_local.py la
+  pisan. Las preferencias viajan SOLO en el mensaje user, al final y redactadas, nunca en el system: `prompt_hash` no
+  cambia. Sin archivo, el mensaje user es byte-idéntico. Las corridas con agente forzado (`--agent`, bridge, evals) no
+  la llevan. `/persona` la muestra en solo lectura.
+- **Punto de control (0.3.1, `core/memory/checkpoint.py`)**: tras cada turno útil con agente,
+  `<OUTPUT_DIR>/state/checkpoint_<proyecto>.json` (0600, hermano de `current_run.json` pero sin borrarse al terminar)
+  guarda fecha y hora, proyecto, último tema y conclusión, redactados antes de recortar y otra vez antes de escribir.
+  No lo escriben el bridge, `evals quality` ni MINKA_PRIVATE=1. Al abrir el REPL en modo render con TTY, si existe el
+  del proyecto activo, sale una línea "↩ Retomando la sesión del …" y `/ayuda` muestra el detalle; en crudo, plain,
+  `--quiet`, `--json-out`, bridge o sin TTY no se muestra nada. Uno por proyecto: el de otro nunca aparece.
 - **0.2.10**: duraciones en forma de código (`Evidence.support_duration`: `N * time.Second`, `ExpiresIn: N`, …), salud
   con `HEALTH_MIN_RUNS`, `remove_orphan_locks` en rotación y purga, conftest que limpia toda variable que la app lea
   sin prefijo y aísla git, CI en `checkout@v7` / `setup-uv@v10.4.0`. Límites en `CHANGELOG.md` → 0.2.10: 10 marcas de

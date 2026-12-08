@@ -1,5 +1,35 @@
 # Cambios
 
+## 0.3.1 — retomar al abrir: punto de control por proyecto (cierra la Fase 1 del modo Minga)
+
+`prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): no se tocan prompts de sistema, schemas, router, planner,
+verificador, ApprovalGate, topes ni costos. Sin dependencias nuevas.
+
+- **Punto de control** (`core/memory/checkpoint.py`): tras cada turno útil con agente, `Orchestrator._record_turn`
+  escribe `<OUTPUT_DIR>/state/checkpoint_<proyecto>.json` con fecha y hora, proyecto, último tema (el pedido, hasta
+  120 caracteres) y la conclusión de la respuesta (sección Conclusión o primera línea con contenido, hasta 300). Es
+  hermano del archivo de reanudación (`current_run.json`): misma carpeta 0700, archivo 0600 con
+  `metrics.write_private`, pero no se borra al terminar la corrida y hay uno por proyecto. Cada campo se redacta con
+  `security.redact` antes de recortarlo y el JSON otra vez antes de escribir; un recorte nunca parte un marcador
+  `[REDACTED:…]`. No lo escriben el bridge, `evals quality` ni MINKA_PRIVATE=1, que tampoco lo lee.
+- **Aviso al abrir**: en el REPL con TTY y modo render, si hay punto de control del proyecto activo, una línea
+  `↩ Retomando la sesión del <fecha> · último tema: <tema> · /ayuda para el detalle`, redactada para pantalla. Sin
+  punto de control el arranque es el de siempre. En crudo, `--plain`, `--quiet`, `--json-out`, bridge y sin TTY no
+  se muestra.
+- **`/ayuda`**: con punto de control añade el tema y la conclusión; sin él, sus líneas no cambian.
+- **Por proyecto**: el archivo lleva el proyecto en el nombre y en el contenido; uno con el proyecto equivocado se
+  ignora.
+- Tests (`tests/test_checkpoint_031.py`, modelo simulado, $0.00): llave AWS y PAN sintéticos en un turno que no
+  quedan en disco (tampoco medio secreto por el recorte), permisos 0600/0700; no escriben bridge, evals, privado ni
+  turnos de $0; aviso con punto de control y arranque idéntico sin él; crudo y bridge byte-idénticos con punto de
+  control; el del proyecto A no sale en B; `/ayuda` con detalle y sin cambios sin él; `prompt_hash` igual.
+
+### Límites
+
+- El punto de control guarda solo el último turno útil: no reconstruye el historial al abrir.
+- `/clear` no lo borra y no tiene retención propia: se sobrescribe con el siguiente turno útil.
+- `--agent` desde la CLI de una persona sí lo escribe, porque su fuente es `cli`.
+
 ## 0.3.0 — persona del usuario (primera función del modo Minga)
 
 `prompt_hash` sin cambio (aabeff39c4ee / a447c50efa60): la persona viaja solo en el mensaje user, como la voz; no se

@@ -22,6 +22,7 @@ from rich.panel import Panel
 from minka._app import QUIET_ENV, SOURCE_ENV
 from minka.config_loader import config
 from minka.core import metrics, persona, render, retention, security, trace_log
+from minka.core.memory import checkpoint
 from minka.core.memory.conversation_memory import ConversationMemory
 from minka.core.memory.live_context import load_live_context, wants_live_context
 from minka.core.orchestrator import (
@@ -514,6 +515,9 @@ class Orchestrator:
             absence_check.extract(claim_check.strip_marks(result), getattr(config, "REPOS", {}) or {}).said if result else 0
         )
         self.memory.add(request, agents, result, useful, claims=claims)
+        if useful and agents and result:  # punto de control por proyecto para retomar al abrir (0.3.1)
+            checkpoint.save(config, getattr(config, "ACTIVE_PROJECT", None), request, result,
+                            os.getenv(SOURCE_ENV) or self.source)
         return result
 
     def _get_agent(self, name: str):

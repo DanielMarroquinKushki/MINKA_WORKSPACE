@@ -14,6 +14,7 @@ from pathlib import Path
 
 from minka._app import APP_NAME
 from minka.core import security
+from minka.core.memory import checkpoint
 from minka.core.memory.live_context import last_real_entry
 
 TITLE = "Ayuda"
@@ -119,8 +120,9 @@ def build(config, project: str | None, branches=None, live=None) -> list[str]:
     """Líneas de /ayuda, ya redactadas para pantalla. `live` es el LiveContext de la sesión (o None)."""
     if not project:
         return [NO_PROJECT]
+    resume = checkpoint.detail_lines(checkpoint.load(config, project))  # 0.3.1; [] sin punto de control
     if not knowledge_present(config, project):
-        return no_knowledge_lines(project)
+        return no_knowledge_lines(project) + resume
 
     repos = repo_labels(branches)
     live_text = getattr(live, "text", "") or ""
@@ -129,6 +131,7 @@ def build(config, project: str | None, branches=None, live=None) -> list[str]:
     lines: list[str] = [f"Repos: {' | '.join(repos) if repos else 'sin REPOS configurados'}"]
     if since:
         lines.append(f"Última sesión registrada: {since}")
+    lines.extend(resume)
     if steps:
         lines.append("Próximo paso:")
         lines.extend(f"  {s}" for s in steps)

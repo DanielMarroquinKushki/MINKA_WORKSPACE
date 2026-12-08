@@ -1209,6 +1209,8 @@ def main(
         else:
             def _refresh_prompt() -> None:
                 return None
+        if nivel2 and reader.tty:
+            _print_resume_notice()  # 0.3.1: solo con punto de control del proyecto activo; si no, nada
         keys = " Enter envía; Alt+Enter, salto de línea." if reader.tty else ""
         # Dos líneas desde la columna 0: la segunda ya no nace del corte por ancho de una sola línea larga.
         console.print(f"[dim]Escribe tu pedido en español.{keys}[/dim]")
@@ -1343,6 +1345,18 @@ def is_shell_command(line: str, repos: dict | None = None) -> bool:
     if names[first]:
         return tokens[1].lower() in names[first]
     return tokens[1] in (repos or {})
+
+
+def _print_resume_notice() -> None:
+    """Aviso de arranque del REPL en modo render (0.3.1): una línea si hay punto de control del proyecto activo."""
+    from minka.core.memory import checkpoint
+
+    try:
+        data = checkpoint.load(config, getattr(config, "ACTIVE_PROJECT", None))
+        if data:
+            console.print(checkpoint.notice_line(data), markup=False, highlight=False, style="dim", soft_wrap=True)
+    except Exception:  # noqa: BLE001 — el aviso es adicional
+        pass
 
 
 def _print_persona() -> None:
