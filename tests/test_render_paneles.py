@@ -30,6 +30,7 @@ ITEMS = [
     CitationItem("handlers/auth.go", None, cit.STATUS_OK),
 ]
 GREEN, YELLOW, RED, DIM = "32", "33", "31", "2"
+CITE = "38;2;42;161;152"  # 0.8.0: la cita verificada va en verde-azulado (render.COLOR_CITE), ya no en verde
 
 
 def _console(width: int = 90, **kw) -> Console:
@@ -85,22 +86,24 @@ def test_marcas_y_nota_busqueda_siguen_dentro_del_panel():
 
 def test_color_por_estado_de_cita_en_prosa_y_tabla():
     _, ansi = _render(SAMPLE)
-    assert _styled_with(ansi, GREEN, "service/token_provider.go:42")  # verificada, en prosa y en la tabla
-    assert ansi.count("\x1b[32mservice/token_provider.go:42") >= 1 and _styled_with(ansi, GREEN, "gateway/sender.go:71")
+    assert _styled_with(ansi, CITE, "service/token_provider.go:42")  # verificada, en prosa y en la tabla
+    assert ansi.count(f"\x1b[{CITE}mservice/token_provider.go:42") >= 1 and _styled_with(ansi, CITE, "gateway/sender.go:71")
+    assert not _styled_with(ansi, GREEN, "service/token_provider.go:42") and not _styled_with(ansi, GREEN, "gateway/sender.go:71")
     assert _styled_with(ansi, YELLOW, "gateway/sender.go:47")  # símbolo lejano
     assert _styled_with(ansi, RED, "service/missing_file.go:10") and _styled_with(ansi, RED, "⚠ no existe")
     assert _styled_with(ansi, DIM, "Respuesta acotada; pide 'en detalle' para ampliar.")
 
 
-def test_colorize_sin_linea_gris_marcas_ambar_y_desconocida_sin_color():
+def test_colorize_sin_linea_gris_marcas_ambar_desconocida_con_numero_cian_y_sin_numero_sin_color():
     styles = render.citation_styles(ITEMS)
     assert styles["handlers/auth.go"] == render.STYLE_INFO and styles["gateway/sender.go:47"] == render.STYLE_WARN
-    t = Text("ver handlers/auth.go y otro/desconocido.go:9 (solo knowledge: a.md:3) ⚠ sin fuente ⚠ símbolo a 7 líneas (doc: x.md)")
+    t = Text("ver handlers/auth.go, otro/desconocido.go:9 y otro/sin_numero.go (solo knowledge: a.md:3) ⚠ sin fuente ⚠ símbolo a 7 líneas (doc: x.md)")
     render.colorize(t, styles)
     by_style = {str(s.style): t.plain[s.start:s.end] for s in t.spans}
     assert by_style[render.STYLE_INFO] in ("handlers/auth.go", "(doc: x.md)")
     assert any(t.plain[s.start:s.end] == "handlers/auth.go" and str(s.style) == render.STYLE_INFO for s in t.spans)
-    assert not any(t.plain[s.start:s.end] == "otro/desconocido.go:9" for s in t.spans)
+    assert [str(s.style) for s in t.spans if t.plain[s.start:s.end] == "otro/desconocido.go:9"] == [render.STYLE_CITE]  # 0.8.0
+    assert not any(t.plain[s.start:s.end] == "otro/sin_numero.go" for s in t.spans)  # ruta sin número: sin color
     amber = {t.plain[s.start:s.end] for s in t.spans if str(s.style) == render.STYLE_WARN}
     assert amber == {"(solo knowledge: a.md:3)", "⚠ sin fuente", "⚠ símbolo a 7 líneas"}
     assert t.plain.count("⚠") == 2  # el texto no cambia
@@ -206,7 +209,7 @@ def test_orquestador_conserva_los_items_de_cita(tmp_path, monkeypatch):
     ]
     assert (o.last_citations_total, o.last_citations_missing, o.last_citations_ok) == (3, 1, 2)
     styles = render.citation_styles(o.last_citation_items)
-    assert styles == {"service/token.go:42": "green", "service/gone.go:3": "red", "service/token.go": "dim"}
+    assert styles == {"service/token.go:42": render.STYLE_CITE, "service/gone.go:3": "red", "service/token.go": "dim"}
 
 
 # -- títulos "N) **texto**" (0.2.28) -------------------------------------------------------------------

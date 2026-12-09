@@ -21,6 +21,9 @@ panel), colorea cada cita según `citation_check.CitationItem` y las marcas del 
 (conjunto cerrado: el texto de la marca se conserva siempre junto al color, para NO_COLOR y
 daltonismo), y `footer` arma la línea de cobertura para stdout. En modo crudo delega en
 `print_result` tal cual: la salida es la de siempre.
+
+0.8.0: identificadores en línea sin fondo (STYLE_CODE), citas ruta:número en STYLE_CITE y texto pegado al borde
+izquierdo del panel (sin padding izquierdo ni columna en blanco antes de las viñetas).
 """
 
 from __future__ import annotations
@@ -32,9 +35,11 @@ import re
 import sys
 
 from rich.console import Console
-from rich.markdown import Heading, Markdown, Paragraph, TableDataElement
+from rich.markdown import Heading, ListItem, Markdown, Paragraph, TableDataElement
 from rich.panel import Panel
+from rich.segment import Segment
 from rich.text import Text
+from rich.theme import Theme
 
 from minka._app import PLAIN_ENV, SOURCE_ENV
 from minka.core import security
@@ -93,6 +98,18 @@ def dim_line(text: str) -> Text:
 # -- capa de presentación (solo TTY interactivo) -----------------------------------------------
 
 STYLE_OK, STYLE_WARN, STYLE_BAD, STYLE_INFO = "green", "yellow", "red", "dim"
+# 0.8.0: identificadores en línea (`x`) en azul acero y citas ruta:número en verde-azulado, sin fondo ni negrita.
+# STYLE_* son nombres de estilo que resuelve el tema activo. Rich baja el hex a 256 colores (67 / 36) y lo quita con
+# NO_COLOR; en 16 colores el más cercano al azul acero es el gris claro, así que ahí van fijos azul y cian.
+STYLE_CODE, STYLE_CITE = "markdown.code", "minka.cite"
+COLOR_CODE, COLOR_CITE = "#5f87af", "#2aa198"
+RENDER_THEME = Theme({STYLE_CODE: COLOR_CODE, STYLE_CITE: COLOR_CITE})
+RENDER_THEME_16 = Theme({STYLE_CODE: "blue", STYLE_CITE: "cyan"})
+
+
+def render_theme(console: Console) -> Theme:
+    return RENDER_THEME_16 if console.color_system in ("standard", "windows") else RENDER_THEME
+_INLINE_CODE_RE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 
 # Marcas del verificador por color. Conjunto cerrado (citation_check / claim_check / search_tools /
 # orquestador): nunca se interpreta prosa del modelo, solo estas cadenas, que se conservan intactas.
@@ -114,14 +131,14 @@ BOLD_TITLE_MIN = 2
 
 
 def _style_for(item) -> str:
-    """Color de una cita según su CitationItem: verde verificada; ámbar símbolo lejano/ausente; rojo
+    """Color de una cita según su CitationItem: verde-azulado verificada; ámbar símbolo lejano/ausente; rojo
     inexistente, fuera de rango o fuera de REPOS; gris sin línea, ambigua o elidida."""
     if item.status in cit.BROKEN_STATUSES:
         return STYLE_BAD
     if item.status in (cit.STATUS_SYMBOL_MOVED, cit.STATUS_SYMBOL_ABSENT):
         return STYLE_WARN
     if item.status == cit.STATUS_OK and item.line is not None:
-        return STYLE_OK
+        return STYLE_CITE
     return STYLE_INFO
 
 
@@ -135,16 +152,29 @@ def citation_styles(items) -> dict[str, str]:
 
 
 def colorize(text: Text, styles: dict[str, str] | None) -> Text:
-    """Aplica color a las citas conocidas y a las marcas del verificador, sin tocar el texto."""
+    """Aplica color a las citas y a las marcas del verificador, sin tocar el texto. Una cita ruta:número que el
+    verificador no trae sale en STYLE_CITE; las que trae, según su estado."""
     for pattern, style in _MARK_STYLES:
         text.highlight_regex(pattern, style)
-    if styles:
-        for m in cit.CITATION_RE.finditer(text.plain):
-            key = f"{m.group(1)}:{m.group(2)}" if m.group(2) else m.group(1)
-            style = styles.get(key)
-            if style:
-                text.stylize(style, m.start(), m.end())
+    styles = styles or {}
+    for m in cit.CITATION_RE.finditer(text.plain):
+        key = f"{m.group(1)}:{m.group(2)}" if m.group(2) else m.group(1)
+        style = styles.get(key) or (STYLE_CITE if m.group(2) else None)
+        if style:
+            text.stylize(style, m.start(), m.end())
     return text
+
+
+def inline_code_text(line: str) -> Text:
+    """Respuesta de una línea (sin Markdown): los `identificadores` salen en STYLE_CODE y sin los backticks, como en
+    Markdown. Un backtick sin pareja o doble queda literal."""
+    out, pos = Text(), 0
+    for m in _INLINE_CODE_RE.finditer(line):
+        out.append(line[pos:m.start()])
+        out.append(m.group(1), style=STYLE_CODE)
+        pos = m.end()
+    out.append(line[pos:])
+    return out
 
 
 class _ColorParagraph(Paragraph):
@@ -172,12 +202,31 @@ class _ColorTableData(TableDataElement):
         colorize(self.content, getattr(self, "styles", None))
 
 
+class _FlushListItem(ListItem):
+    """Ítem de lista sin la columna en blanco que rich pone antes de la viñeta o del número."""
+
+    def _lines(self, console, options, lead: str, style_name: str):
+        style = console.get_style(style_name, default="none")
+        lines = console.render_lines(self.elements, options.update(width=options.max_width - len(lead)), style=self.style)
+        for i, line in enumerate(lines):
+            yield Segment(lead if i == 0 else " " * len(lead), style)
+            yield from line
+            yield Segment("\n")
+
+    def render_bullet(self, console, options):
+        yield from self._lines(console, options, "• ", "markdown.item.bullet")
+
+    def render_number(self, console, options, number, last_number):
+        yield from self._lines(console, options, f"{number}".rjust(len(str(last_number))) + " ", "markdown.item.number")
+
+
 class ColorMarkdown(PlainMarkdown):
     """PlainMarkdown con color por cita y por marca en párrafos, ítems de lista y celdas de tabla."""
 
     elements = {
         **PlainMarkdown.elements,
         "paragraph_open": _ColorParagraph,
+        "list_item_open": _FlushListItem,
         "td_open": _ColorTableData,
         "th_open": _ColorTableData,
     }
@@ -268,22 +317,23 @@ def print_response(
         if rule:
             console.rule(style="dim")
         styles = citation_styles(citations)
-        if is_one_liner(text):
-            console.print(colorize(Text((text or "").strip()), styles))
-            return
-        h1, sections = split_sections(text or "")
-        if h1:
-            console.print(PlainMarkdown(f"# {h1}"))
-        for title, body in sections:
-            console.print(
-                Panel(
-                    ColorMarkdown(body, styles),
-                    title=Text(title, style="bold") if title else None,
-                    title_align="left",
-                    border_style="dim",
-                    padding=(0, 1),
+        with console.use_theme(render_theme(console)):
+            if is_one_liner(text):
+                console.print(colorize(inline_code_text((text or "").strip()), styles))
+                return
+            h1, sections = split_sections(text or "")
+            if h1:
+                console.print(PlainMarkdown(f"# {h1}"))
+            for title, body in sections:
+                console.print(
+                    Panel(
+                        ColorMarkdown(body, styles),
+                        title=Text(title, style="bold") if title else None,
+                        title_align="left",
+                        border_style="dim",
+                        padding=(0, 1, 0, 0),
+                    )
                 )
-            )
     except Exception as exc:  # noqa: BLE001 — el dibujo nunca se lleva la respuesta
         note_render_error("print_response", exc)
         print_result(text, console, render=False, rule=False)

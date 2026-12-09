@@ -1,5 +1,30 @@
 # Cambios
 
+## 0.8.0 — estilo del código en línea y margen izquierdo (solo modo render)
+
+Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 1326b8d6cd35. Solo `render.py`; nada de
+prompts, schemas, router, planner, verificador, topes, costos ni agentes. Crudo, `--quiet`, `--json-out` y bridge,
+byte-idénticos a 0.7.0.
+
+- **Identificadores en línea** (texto entre backticks): sin fondo ni negrita, en azul acero (`render.COLOR_CODE`,
+  `#5f87af`). Es un tema local (`render.RENDER_THEME`, `markdown.code`) que `print_response` aplica solo mientras
+  dibuja; el `Console` global no cambia. Rich lo baja a 67 en 256 colores y lo quita con `NO_COLOR`. En 16 colores
+  el más cercano sería gris claro, que se confunde con el texto tenue: ahí va fijo en azul (`RENDER_THEME_16`).
+- **Citas `ruta:número`** en verde-azulado (`render.COLOR_CITE`, `#2aa198`; 36 en 256 colores, cian en 16), sin
+  fondo, también dentro de backticks. Reemplaza al verde de la cita verificada y pinta las que el verificador no
+  trae; ámbar (símbolo lejano/ausente) y rojo (inexistente, fuera de rango, fuera de REPOS) siguen igual. Una ruta
+  sin número no verificada sigue sin color. El verde del pie (`✓ N/M`, punto) no cambia.
+- **Respuestas de una línea**: los `identificadores` salen pintados y sin los backticks, como en Markdown
+  (`render.inline_code_text`); un backtick sin pareja o doble queda literal.
+- **Margen izquierdo**: el panel conserva su caja y pierde el padding izquierdo (`padding=(0, 1, 0, 0)`): el texto
+  va pegado al borde. Las viñetas y los números de lista pierden la columna en blanco que rich pone delante
+  (`render._FlushListItem`). El bloque de código conserva su espacio interior.
+- Tres tests de 0.2.20 (`tests/test_render_paneles.py`) pasan de exigir verde a exigir el verde-azulado en la cita
+  verificada; el de `colorize` suma que la cita no verificada con número sale en cian y la ruta sin número, sin color.
+- Tests (`tests/test_presentacion_080.py`, datos sintéticos): identificadores y cita sin fondo ni negrita y con dos
+  colores distintos; cita verificada en cian y rota en su color de estado; una línea sin backticks; margen con
+  paneles; `NO_COLOR`; 256 y 16 colores; crudo sin tocar; modos crudos byte-idénticos a 0.7.0 y huellas.
+
 ## 0.7.0 — limpieza de presentación (solo modo render)
 
 Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 1326b8d6cd35. Solo `render.py`,
