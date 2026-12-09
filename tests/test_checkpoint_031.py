@@ -141,7 +141,12 @@ def test_aviso_al_abrir_con_punto_de_control_y_nada_sin_el(tmp_path, monkeypatch
     line = next(ln for ln in out.splitlines() if "Retomando" in ln).strip()
     assert line == ("↩ Retomando la sesión del 2026-12-08 09:30 · último tema: ¿dónde se resuelve el token? llave "
                     "[REDACTED:AWS_ACCESS_KEY] · /ayuda para el detalle")
-    assert out.replace(line + "\n", "", 1) == without  # una sola línea más; el resto del arranque es el de siempre
+    # 0.8.1: el banner trae la fila "última ses." con la fecha del punto de control ("—" sin él)
+    fila = next(ln for ln in out.splitlines() if "última ses." in ln)
+    fila_sin = next(ln for ln in without.splitlines() if "última ses." in ln)
+    assert fila.split("última ses.")[1].strip() == "2026-12-08 09:30" and fila_sin.split("última ses.")[1].strip() == "—"
+    # la línea de retomar y esa fila son las únicas diferencias; el resto del arranque es el de siempre
+    assert out.replace(line + "\n", "", 1).replace(fila + "\n", fila_sin + "\n", 1) == without
 
 
 def test_crudo_y_bridge_byte_identicos_con_punto_de_control(tmp_path, monkeypatch):

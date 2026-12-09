@@ -1,5 +1,37 @@
 # Cambios
 
+## 0.8.1 — banner de arranque con logo y ancho adaptable (solo modo render con TTY)
+
+Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 1326b8d6cd35. Solo `shell.py` y
+`main.py`; nada de prompts, schemas, router, planner, verificador, topes, costos ni agentes. Sin TTY, crudo,
+`--quiet`, `--json-out` y bridge, byte-idénticos a 0.8.0.
+
+- **Lema** sin "minga": `shell.TAGLINE` = "personas + agentes sobre tu código". Va como última línea del logo (bajo
+  la marca MINKA); ya no hay una línea de marca aparte.
+- **Banner ancho** (`shell.header` devuelve un `shell.Banner`, sin caja): logo a la izquierda (tejido en ámbar, MINKA
+  en verde, lema tenue) y a la derecha `usuario@proyecto` con versión, proyecto, backend, sesión AWS, persona
+  (`tono · idioma`, o "por defecto" sin archivo), modo, última ses. (el `ts` del punto de control), gasto hoy (suma
+  de las corridas del día, sin tope) y memoria (`N notas · M por revisar`: viñetas `_(aprobada HH:MM)_` del
+  session_log y propuestas vigentes, o `desactivada`). Sin topes (siguen en `/status`) y sin la fila `repo (cwd)`,
+  que sigue en la barra inferior. Etiqueta tenue, valor claro.
+- **Ancho adaptable**: el banner ancho sale si la consola tiene al menos `Banner.min_width()` columnas (logo 34 + 3
+  + panel; 76 con datos típicos). Si no, una línea: `╱╲ minka <versión> · <proyecto> · <modo> · persona: <tono> ·
+  retomando <fecha>`. Si esa línea tampoco cabe, caen los tramos del final y al último se corta con elipsis: nunca
+  se parte en dos. Sin punto de control no hay tramo "retomando".
+- **Usuario**: `MINKA_USER` si está definido; si no, `getpass.getuser()` completo, el de cada máquina.
+- Los datos salen de `main._banner_fields`, todos locales (sin red ni modelo) y cada uno por separado: el que falla
+  queda en "—" y no rompe el arranque. El conteo de pendientes no usa `memoria.list_pending` porque esa aplica la
+  retención y borra archivos. `NO_COLOR`: mismo texto sin color. La línea de retomar, la de comandos y el prompt no
+  cambian.
+- Dos tests de 0.2.22 (`tests/test_shell_nivel2.py`) se ajustan al banner: el del encabezado exige además el logo y
+  los campos nuevos y la línea compacta a 40 columnas; el del arranque del REPL exige el lema nuevo sin "minga" y
+  que el repo del cwd esté solo en la barra inferior.
+- Un test de 0.3.1 (`tests/test_checkpoint_031.py`): con punto de control el arranque difiere en la línea
+  "↩ Retomando…" y, ahora, en la fila "última ses." del banner; exige ambas y que el resto sea idéntico.
+- Tests (`tests/test_presentacion_081.py`, datos sintéticos): banner ancho exacto con los 9 campos y sin topes;
+  línea compacta y su recorte; valores por defecto; colores y `NO_COLOR`; "minga" fuera; campos desde datos
+  locales; modos crudos byte-idénticos a 0.8.0 y huellas.
+
 ## 0.8.0 — estilo del código en línea y margen izquierdo (solo modo render)
 
 Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 1326b8d6cd35. Solo `render.py`; nada de

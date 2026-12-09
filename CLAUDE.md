@@ -36,6 +36,23 @@ Backend y perfil AWS se configuran en `<DATA_DIR>/config_local.py` o en
   del REPL con la marca "minka", barra inferior de `prompt_toolkit` y `/status` en paneles (0.2.22,
   `core/shell.py`, `main.py` bajo el gate `nivel2`, `core/repl_input.py` `ReplReader(toolbar=…)`). Sin
   Rich Live, sin spinner, sin temas; nunca toca prompts, schemas ni la respuesta cruda.
+  - **0.8.0 (estilo en línea y margen, `core/render.py`)**: identificadores entre backticks sin fondo ni negrita en
+    azul acero (`COLOR_CODE` `#5f87af`) y citas `ruta:número` en verde-azulado (`COLOR_CITE` `#2aa198`), que reemplaza
+    al verde de la cita verificada y pinta las no verificadas; ámbar y rojo siguen para las rotas y una ruta sin
+    número no verificada va sin color. `STYLE_CODE`/`STYLE_CITE` son nombres de estilo que resuelve un tema local
+    (`render_theme`: `RENDER_THEME`, o `RENDER_THEME_16` con azul/cian fijos en terminales de 16 colores); el
+    `Console` global no cambia y `NO_COLOR` quita el color. Los paneles conservan la caja y pierden el padding
+    izquierdo; viñetas y números de lista sin la columna en blanco (`_FlushListItem`). En respuestas de una línea
+    los backticks se consumen (`inline_code_text`). Tests: `tests/test_presentacion_080.py`.
+  - **0.8.1 (banner de arranque, `core/shell.py` `header`/`Banner`, `main._print_header_nivel2`)**: sin caja. Si el
+    ancho alcanza (`Banner.min_width`: logo 34 + 3 + panel; 76 columnas con datos típicos) sale el logo (tejido
+    ámbar, MINKA verde, lema tenue "personas + agentes sobre tu código") y a la derecha `usuario@proyecto` con
+    versión, proyecto, backend, sesión AWS, persona (`tono · idioma`), modo, última ses., gasto hoy y memoria
+    (`N notas · M por revisar` o `desactivada`); sin topes (están en `/status`) ni repo del cwd (sigue en la barra
+    inferior). Si no alcanza, una línea: `╱╲ minka <versión> · <proyecto> · <modo> · persona: <tono> · retomando
+    <fecha>`, que suelta los tramos del final si tampoco cabe (nunca se parte). El usuario es `MINKA_USER` o
+    `getpass.getuser()` completo. Los datos salen de `main._banner_fields`, todos locales y cada uno tolerante a
+    fallos; el conteo de pendientes no aplica la retención (no borra). Tests: `tests/test_presentacion_081.py`.
 - `minka stats [--day|--month] [--project] [--agent] [--source]`: tokens, cache, costo,
   rutas del router, cierres recortados, citas no encontradas y `prompt_hash` (línea base:
   sha256 de prompts + tools + MODELS; si aparece más de uno en el rango, las
@@ -170,9 +187,9 @@ quedamos?" al abrir la sesión responde con el contexto vivo sin modelo.
   `read_file`/`grep_code` y rutas en resultados) y contador `claims_unread` con la línea tenue "declarado sin leer: N"
   (sin ⚠, solo si N > 0); heurístico, sin relanzado. Límites en `CHANGELOG.md` → 0.2.15.
 - **0.2.20 / 0.2.22 (presentación)**: `core/render.py` dibuja la respuesta en paneles por sección con color por
-  cita (verde ok, amarillo lejano/sin fuente, rojo inexistente/sin respaldo) y un pie de cobertura; `core/shell.py`
-  añade el encabezado de arranque (versión, proyecto y origen, backend, topes, repo@rama del cwd, SSO del caché
-  local), la barra inferior (`PromptSession(bottom_toolbar=…)`: proyecto · repo@rama · turnos · gasto/tope ·
+  cita (verde ok —verde-azulado desde 0.8.0—, amarillo lejano/sin fuente, rojo inexistente/sin respaldo) y un pie de cobertura; `core/shell.py`
+  añade el encabezado de arranque (versión, proyecto y origen, backend, SSO del caché local; desde 0.8.1 es el
+  banner con logo descrito arriba, sin topes ni repo del cwd), la barra inferior (`PromptSession(bottom_toolbar=…)`: proyecto · repo@rama · turnos · gasto/tope ·
   atajos, recalculada en cada redibujo) y `/status` en tres paneles. Todo solo con TTY y `should_render`;
   en plano, `--quiet`, `--json-out`, `MINKA_PLAIN` o `MINKA_SOURCE=bridge` la salida es la de siempre. Tests:
   `tests/test_shell_nivel2.py`, `tests/test_render*.py`.

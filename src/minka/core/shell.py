@@ -12,12 +12,30 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from rich.cells import cell_len
 from rich.console import Group
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-TAGLINE = "minga: trabajo en equipo entre personas y agentes sobre tu código"
+TAGLINE = "personas + agentes sobre tu código"
+# Logo del banner (0.8.1): tejido, marca y lema. Estilo por línea: ámbar, verde y tenue.
+LOGO = (
+    "   ╱╲  ╱╲",
+    "  ╱  ╲╱  ╲",
+    "  ╲  ╱╲  ╱",
+    "   ╲╱  ╲╱",
+    "█   █  ███  █   █  █   █   ███",
+    "██ ██   █   ██  █  █  █   █   █",
+    "█ █ █   █   █ █ █  ███   █████",
+    "█   █   █   █  ██  █  █  █   █",
+    "█   █  ███  █   █  █   █  █   █",
+    TAGLINE,
+)
+_LOGO_STYLES = ("yellow",) * 4 + ("green",) * 5 + ("dim",)
+LOGO_MARK = "╱╲"
+BANNER_GAP = 3  # columnas entre el logo y el panel
+PERSONA_DEFAULT = "por defecto"
 SHORTCUTS = "/ayuda /status /modo /detalle /bien /mal /buscar /grep /leer /copiar"
 PROMPT_END = "› "
 MIXED_BRANCHES = "ramas mixtas"
@@ -43,24 +61,78 @@ def backend_label(cfg) -> str:
     return "API directa"
 
 
-def header(cfg, *, version: str, repo: tuple[str, str] | None, sso_minutes: int | None, project: str | None, origin: str | None) -> Group:
-    """Marca + frase y un panel con versión, proyecto (y cómo se resolvió), backend y repo del cwd. Los topes están en
-    /status (0.7.0)."""
-    rows = Table.grid(padding=(0, 2))
-    rows.add_column(style="dim", no_wrap=True)
-    rows.add_column()
-    rows.add_row("versión", version)
-    rows.add_row("proyecto", f"{project} ({origin})" if project and origin else (project or "sin proyecto"))
-    rows.add_row("backend", backend_label(cfg))
+class Banner:
+    """Encabezado de arranque (0.8.1), sin caja. Si cabe en el ancho disponible: logo a la izquierda y panel de datos
+    a la derecha; si no, una sola línea compacta. Decide al dibujarse, con el ancho real de la consola."""
+
+    def __init__(self, title: str, rows: list[tuple[str, Text]], parts: list[str]) -> None:
+        self.title, self.rows, self.parts = title, rows, parts
+
+    def compact(self, width: int) -> Text:
+        """`╱╲ minka versión · proyecto · modo · persona: tono · retomando fecha` en una línea. Si no cabe caen los
+        tramos del final (nunca la versión); lo que aún sobre se corta con elipsis."""
+        parts = list(self.parts)
+        while len(parts) > 1 and cell_len(f"{LOGO_MARK} minka " + " · ".join(parts)) > width:
+            parts.pop()
+        return Text.assemble((LOGO_MARK, "yellow"), " ", ("minka", "bold green"), " ", (" · ".join(parts), "dim"),
+                             no_wrap=True, overflow="ellipsis")
+
+    def wide(self) -> Table:
+        logo = Text(no_wrap=True)
+        for n, line in enumerate(LOGO):
+            logo.append(line + ("\n" if n < len(LOGO) - 1 else ""), style=_LOGO_STYLES[n])
+        data = Table.grid(padding=(0, 2))
+        data.add_column(style="dim", no_wrap=True)
+        data.add_column(no_wrap=True)
+        for label, value in self.rows:
+            data.add_row(label, value)
+        grid = Table.grid(padding=(0, BANNER_GAP))
+        grid.add_column(no_wrap=True)
+        grid.add_column()
+        grid.add_row(logo, Group(Text(self.title, style="bold cyan"), Text("─" * len(self.title), style="dim"), data))
+        return grid
+
+    def min_width(self) -> int:
+        """Columnas que necesita el banner ancho sin cortar nada: logo + separación + panel."""
+        panel = max(cell_len(label) for label, _ in self.rows) + 2 + max(cell_len(value.plain) for _, value in self.rows)
+        return max(cell_len(line) for line in LOGO) + BANNER_GAP + max(panel, cell_len(self.title))
+
+    def __rich_console__(self, console, options):
+        yield self.wide() if options.max_width >= self.min_width() else self.compact(options.max_width)
+
+
+def header(
+    cfg, *, version: str, sso_minutes: int | None, project: str | None, origin: str | None,
+    repo: tuple[str, str] | None = None, user: str | None = None, persona: dict | None = None, mode: str | None = None,
+    last_session: str | None = None, spent_today: float | None = None, memory: str | None = None,
+) -> Banner:
+    """Banner de arranque: logo + panel `usuario@proyecto` con versión, proyecto (y cómo se resolvió), backend, sesión
+    AWS, persona, modo, última sesión, gasto de hoy y memoria; o la línea compacta si no cabe. Los topes están en
+    /status (0.7.0). `repo` se acepta por compatibilidad y ya no se muestra (0.8.1): sigue en la barra inferior.
+    `persona` es la ya resuelta (`persona.resolve`) o None sin archivo; `last_session`, el `ts` del punto de control."""
+    name = project or "sin proyecto"
     if getattr(cfg, "USE_BEDROCK", False):
-        sso = "token SSO vigente" if sso_minutes and sso_minutes > 0 else "sin token SSO vigente (aws sso login)"
-        if sso_minutes and sso_minutes > 0:
-            sso += f" · {sso_minutes} min"
-        rows.add_row("sesión AWS", Text(sso, style="green" if sso_minutes and sso_minutes > 0 else "yellow"))
-    if repo:
-        rows.add_row("repo (cwd)", f"{repo[0]}@{repo[1]}")
-    title = Text.assemble(("minka", "bold blue"), ("  ", ""), (TAGLINE, "dim"))
-    return Group(title, Panel(rows, border_style="blue", expand=False))
+        live = bool(sso_minutes and sso_minutes > 0)
+        sso = Text(f"token SSO vigente · {sso_minutes} min" if live else "sin token SSO vigente (aws sso login)",
+                   style="green" if live else "yellow")
+    else:
+        sso = Text("n/a (API directa)")
+    mode = mode or "guiado"
+    rows = [
+        ("versión", Text(version)),
+        ("proyecto", Text(f"{project} ({origin})" if project and origin else name)),
+        ("backend", Text(backend_label(cfg))),
+        ("sesión AWS", sso),
+        ("persona", Text(f"{persona['tono']} · {persona['idioma']}" if persona else PERSONA_DEFAULT)),
+        ("modo", Text(mode)),
+        ("última ses.", Text(last_session or "—")),
+        ("gasto hoy", Text("—" if spent_today is None else f"${spent_today:.2f}")),
+        ("memoria", Text(memory or "—")),
+    ]
+    parts = [version, name, mode, f"persona: {persona['tono'] if persona else PERSONA_DEFAULT}"]
+    if last_session:
+        parts.append(f"retomando {last_session.split()[0]}")
+    return Banner(f"{user or 'tú'}@{name}", rows, parts)
 
 
 def fit(text: str, width: int | None) -> str:

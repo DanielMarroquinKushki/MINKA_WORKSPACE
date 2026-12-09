@@ -551,16 +551,68 @@ def _print_ayuda(orchestrator, render_mode: bool = False) -> None:
         console.print(AYUDA_FALLBACK, markup=False, highlight=False)
 
 
+_APPROVED_NOTE_RE = re.compile(r"_\(aprobada \d{2}:\d{2}\)_\s*$")
+
+
+def _banner_memory(project: str | None) -> str:
+    """Campo "memoria" del banner: notas aprobadas en el session_log del proyecto y propuestas por revisar."""
+    from datetime import date, timedelta
+
+    from minka.core.memory import memoria
+
+    if not memoria.enabled(config):
+        return "desactivada"
+    if not project:
+        return "activada"
+    # Sin `list_pending`: esa aplica la retención y borra archivos; el banner solo cuenta.
+    cutoff = (date.today() - timedelta(days=memoria.keep_days(config))).isoformat()
+    folder = memoria.pending_dir(config, project)
+    pending = 0
+    for path in folder.glob("*.json") if folder.is_dir() else ():
+        try:
+            pending += json.loads(path.read_text(encoding="utf-8")).get("fecha", "") >= cutoff
+        except Exception:  # noqa: BLE001 — una propuesta ilegible no cuenta
+            pass
+    log = memoria.session_log_path(config, project)
+    notes = sum(1 for ln in log.read_text(encoding="utf-8").splitlines() if _APPROVED_NOTE_RE.search(ln)) if log.is_file() else 0
+    return f"{notes} nota{'s' if notes != 1 else ''} · {pending} por revisar"
+
+
+def _banner_fields(project: str | None) -> dict:
+    """Datos del banner de arranque (0.8.1), todos locales. Cada uno por separado: el que falle queda sin dato."""
+    import getpass
+
+    from minka.core import persona
+    from minka.core.memory import checkpoint
+
+    def safe(fn):
+        try:
+            return fn()
+        except Exception as exc:  # noqa: BLE001 — el banner nunca rompe el arranque
+            render.note_render_error("banner", exc)
+            return None
+
+    return {
+        "user": safe(lambda: os.environ.get("MINKA_USER") or getpass.getuser()),
+        "persona": safe(lambda: persona.resolve(getattr(config, "PERSONA", None), getattr(config, "PERSONA_DEFAULTS", None))[0]),
+        "mode": minga.MODE_GUIDED,  # el REPL siempre arranca en guiado
+        "last_session": safe(lambda: (checkpoint.load(config, project) or {}).get("ts")),
+        "spent_today": safe(lambda: float(metrics.aggregate(metrics.read_run_records(cfg=config))["cost_usd"] or 0.0)),
+        "memory": safe(lambda: _banner_memory(project)),
+    }
+
+
 def _print_header_nivel2() -> None:
-    """Encabezado de arranque del REPL (nivel 2): marca, frase y panel. Sin red ni modelo."""
+    """Banner de arranque del REPL (nivel 2): logo y panel, o línea compacta si no cabe. Sin red ni modelo."""
     from minka._app import version_text
     from minka.core import doctor, shell
 
     version = version_text().split(" · ")[0].removeprefix(f"{APP_NAME} ").strip() or "código fuente"
     minutes = doctor.sso_token_minutes() if getattr(config, "USE_BEDROCK", False) else None
+    project = getattr(config, "ACTIVE_PROJECT", None)
     console.print(shell.header(
-        config, version=version, repo=shell.cwd_repo(), sso_minutes=minutes,
-        project=getattr(config, "ACTIVE_PROJECT", None), origin=getattr(config, "PROJECT_ORIGIN", None),
+        config, version=version, sso_minutes=minutes, project=project,
+        origin=getattr(config, "PROJECT_ORIGIN", None), **_banner_fields(project),
     ))
 
 

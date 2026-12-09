@@ -74,12 +74,21 @@ def test_encabezado_contenido_sin_red_y_no_color(monkeypatch, color):
     c = _console(width=100, color=color)
     c.print(shell.header(config, version="0.2.22", repo=("motor", "main"), sso_minutes=42, project="demo", origin="cwd"))
     out = c.file.getvalue()
-    for text in ("minka", shell.TAGLINE[:30], "0.2.22", "demo (cwd)", "Bedrock · perfil perfil", "token SSO vigente · 42 min", "motor@main"):
+    # 0.8.1: banner con logo (la marca va en bloques) y panel; el repo del cwd ya no va aquí, sigue en la barra inferior
+    for text in (shell.LOGO[0], shell.LOGO[4], shell.TAGLINE[:30], "0.2.22", "demo (cwd)", "Bedrock · perfil perfil",
+                 "token SSO vigente · 42 min", "persona", "modo", "última ses.", "gasto hoy", "memoria"):
         assert text in out, text
+    assert "motor@main" not in out and "╭" not in out  # sin caja
     assert "topes" not in out and "aviso diario" not in out  # 0.7.0: los topes viven en /status
+    c = _console(width=100, color=color)
+    c.print(shell.header(config, version="0.2.22", repo=None, sso_minutes=None, project=None, origin=None))
+    assert "sin proyecto" in c.file.getvalue() and "sin token SSO vigente (aws sso login)" in c.file.getvalue()
     c = _console(width=40, color=color)
     c.print(shell.header(config, version="0.2.22", repo=None, sso_minutes=None, project=None, origin=None))  # angosta: no rompe
-    assert "sin proyecto" in c.file.getvalue() and "sin token SSO vigente" in c.file.getvalue()
+    out = c.file.getvalue()
+    assert "minka" in out and "0.2.22 · sin proyecto · guiado" in out and len(out.strip().splitlines()) == 1  # línea compacta
+    if not color:
+        assert "\x1b[" not in out
 
 
 def test_status_paneles_color_por_estado_y_texto_de_siempre_intacto(monkeypatch, tmp_path):
@@ -143,5 +152,7 @@ def test_nivel2_imprime_encabezado_y_activa_la_barra(monkeypatch):
         pipe.send_text(f"salir{ENTER}")
         result = CliRunner().invoke(minka_main.app, [])
     assert result.exit_code == 0, result.output
-    assert "minga" in result.output and "dev-agent" not in result.output and "motor@main" in result.output
+    # 0.8.1: banner con logo y lema sin "minga"; el repo del cwd ya no va en el encabezado, solo en la barra inferior
+    assert shell.LOGO[4] in result.output and shell.TAGLINE in result.output and "minga" not in result.output.lower()
+    assert "dev-agent" not in result.output and "motor@main" not in result.output
     assert reader.toolbar is not None and "motor@main" in reader.toolbar() and "$0.25" in reader.toolbar()
