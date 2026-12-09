@@ -370,11 +370,21 @@ def _status_fields(turns: int, session_usd: float = 0.0, branches: str = "", fee
         "ramas": branches or "",
         "feedback": f"{(feedback or {}).get('bien', 0)} /bien · {(feedback or {}).get('mal', 0)} /mal en la sesión",
         "memoria": f"{turns} turnos en sesión",
+        "topes": _caps_text(),
         "gasto": f"${session_usd:.2f} en la sesión (tope ${budget.session_max_usd():.2f}, "
         f"ráfaga {budget.burst_n()} corridas a <{budget.burst_gap_seconds():g} s)",
         "rag": "activado" if config.RAG_ENABLED else "desactivado (Nivel 4)",
         "nivel": f"{config.AUTONOMY_LEVEL} — " + ("ApprovalGate activo" if config.AUTONOMY_LEVEL < 5 else "auto-aprobación"),
     }
+
+
+def _caps_text() -> str:
+    """Topes de la sesión para /status en paneles (0.7.0; antes en el encabezado de arranque)."""
+    daily = float(getattr(config, "DAILY_MAX_USD", 0) or 0)
+    return (
+        f"sesión ${budget.session_max_usd():.2f} · ráfaga {budget.burst_n()} corridas a <{budget.burst_gap_seconds():g} s"
+        f" · modo libre ${minga.session_max_usd():.2f}" + (f" · aviso diario ${daily:.2f} (solo avisa)" if daily > 0 else "")
+    )
 
 
 def _print_status(turns: int, session_usd: float = 0.0, branches: str = "", feedback: dict | None = None) -> None:
@@ -826,6 +836,44 @@ def blame_text(arg: str) -> str:
     return git_tools.git_blame(str(root), real.relative_to(root).as_posix(), start, end)
 
 
+FOOTER_PREFS = ("compacto", "completo")
+
+
+def footer_compact() -> bool:
+    """PIE en <DATA_DIR>/config_local.py (0.7.0, preferencia de presentación: no viaja al modelo). "compacto" por
+    defecto; cualquier valor que no sea "completo" cuenta como compacto."""
+    return str(getattr(config, "PIE", FOOTER_PREFS[0]) or "").strip().lower() != FOOTER_PREFS[1]
+
+
+class _RouteLineCapture:
+    """Modo render (0.7.0): la línea de enrutamiento y estimado que el orquestador manda a stderr ("→ …") se guarda
+    para /detalle en vez de imprimirse; todo lo demás pasa tal cual al Console real."""
+
+    PREFIX = "→ "
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.lines: list[str] = []
+
+    def print(self, *objects, **kwargs):
+        if len(objects) == 1 and isinstance(objects[0], str) and objects[0].startswith(self.PREFIX):
+            self.lines.append(objects[0])
+            return None
+        return self.inner.print(*objects, **kwargs)
+
+    def take(self) -> list[str]:
+        lines, self.lines = self.lines, []
+        return lines
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+
+def _take_route_lines(orchestrator) -> list[str]:
+    capture = getattr(orchestrator, "_stderr", None)
+    return capture.take() if isinstance(capture, _RouteLineCapture) else []
+
+
 def _print_footer(orchestrator, shown: bool, text: str = "") -> None:
     """Tabla "Antes de actuar" y pie visual de una línea (`render.footer`) en stdout, solo en modo render (TTY
     interactivo) y tras `_check_absences`. Si el dibujo nuevo falla, queda el pie de texto de 0.2.22
@@ -835,6 +883,10 @@ def _print_footer(orchestrator, shown: bool, text: str = "") -> None:
         return
     absences = getattr(orchestrator, "last_absences", None)
     items = getattr(orchestrator, "last_citation_items", None)
+    try:  # 0.7.0: la frase citada y los valores sin respaldo van a /detalle, no al bloque
+        orchestrator.last_review_lines = render.review_details(text, items, record) if record.get("plan") else []
+    except Exception as exc:  # noqa: BLE001
+        render.note_render_error("review_details", exc)
     if record.get("plan"):  # saludos y respuestas sin agente: pie mínimo, sin tabla
         try:
             table = render.evidence_table(text, items, absences, width=console.width, record=record)
@@ -853,6 +905,7 @@ def _print_footer(orchestrator, shown: bool, text: str = "") -> None:
                 session_usd=getattr(orchestrator, "session_usd", None),
                 ceiling=budget.session_max_usd(),
                 width=console.width,
+                compact=footer_compact(),
             )
         )
         console.print()  # una línea en blanco entre el pie y el siguiente prompt
@@ -873,7 +926,12 @@ def _print_run_summary(orchestrator, quiet: bool, shown: bool = False) -> None:
     record = getattr(orchestrator, "last_run_record", None)
     if shown and record:
         try:
-            orchestrator.last_detail_lines = _run_summary_lines(orchestrator, record)
+            lines = [*_take_route_lines(orchestrator), *_run_summary_lines(orchestrator, record),
+                     *(getattr(orchestrator, "last_review_lines", None) or [])]
+            orchestrator.last_review_lines = []  # de un solo turno: el siguiente (p. ej. en libre) no las hereda
+            if getattr(orchestrator, "last_mode", None) == minga.MODE_FREE:
+                lines.append(_free_cost_text(orchestrator))
+            orchestrator.last_detail_lines = lines
         except Exception as exc:  # noqa: BLE001
             render.note_render_error("detail_lines", exc)
         return
@@ -1231,6 +1289,8 @@ def main(
     # Modo render (TTY sin --plain/--quiet/--json-out/bridge): la respuesta fija de estado de la sesión
     # (router.state_reply) antepone el resumen del contexto guardado; en crudo queda byte-idéntica.
     config.RENDER_ACTIVE = render.should_render(quiet=quiet, json_out=json_out is not None, plain=plain)
+    if config.RENDER_ACTIVE and hasattr(orchestrator, "_stderr"):
+        orchestrator._stderr = _RouteLineCapture(orchestrator._stderr)  # 0.7.0: "→ …" va a /detalle
     if trace:
         config.TRACE_ENABLED = True
 
@@ -1400,6 +1460,7 @@ def main(
                     continue
                 # El historial vive en orchestrator.memory: aquí solo viaja el pedido crudo.
                 free_mode = getattr(orchestrator, "mode", None) == minga.MODE_FREE
+                _take_route_lines(orchestrator)  # un pedido descartado en el freno no deja su línea al siguiente
                 progress.set_session_cost(  # ya calculado: solo se muestra (en libre, el gasto de libre)
                     getattr(orchestrator, "free_session_usd" if free_mode else "session_usd", None)
                 )
@@ -1428,7 +1489,7 @@ def main(
                 console.print()
                 portapapeles.remember(result if isinstance(result, str) else None)
                 if getattr(orchestrator, "last_mode", None) == minga.MODE_FREE:
-                    _print_free_footer(orchestrator)  # libre: solo pie de costo (el verificador llega en 0.4.1)
+                    _print_free_footer(orchestrator, compact=shown and footer_compact())  # 0.7.0: PIE en render
                 else:
                     _check_absences(orchestrator, result)
                     _print_footer(orchestrator, shown, result if isinstance(result, str) else "")
@@ -1514,16 +1575,23 @@ def _switch_mode(orchestrator, arg: str) -> None:
         console.print("Modo guiado: router y agentes, como siempre.", markup=False, highlight=False)
 
 
-def _print_free_footer(orchestrator) -> None:
-    """Pie del modo libre: citas verificadas (0.4.1, informativo), costo de la respuesta y gasto de la sesión libre."""
+def _free_cost_text(orchestrator) -> str:
+    """Costo de la respuesta y gasto de la sesión libre, como en el pie completo."""
     record = getattr(orchestrator, "last_run_record", None) or {}
     cost = record.get("cost_usd")
     budget_state = getattr(orchestrator, "free_budget", None)
     spent = float(getattr(budget_state, "session_usd", 0.0) or 0.0)
     ceiling = float(getattr(budget_state, "ceiling", 0.0) or 0.0)
     shown = f"${cost:.4f}" if isinstance(cost, (int, float)) else "sin precio"
-    console.print(f"libre · {free_citations_text(record)} · {shown} esta respuesta · ${spent:.2f}/${ceiling:.2f} "
-                  "en la sesión libre", markup=False, highlight=False, style="dim")
+    return f"{shown} esta respuesta · ${spent:.2f}/${ceiling:.2f} en la sesión libre"
+
+
+def _print_free_footer(orchestrator, compact: bool = False) -> None:
+    """Pie del modo libre: citas verificadas (0.4.1, informativo), costo de la respuesta y gasto de la sesión libre.
+    Compacto (0.7.0, solo modo render con PIE="compacto"): sin costo, que queda en /detalle."""
+    record = getattr(orchestrator, "last_run_record", None) or {}
+    tail = "/detalle" if compact else _free_cost_text(orchestrator)
+    console.print(f"libre · {free_citations_text(record)} · {tail}", markup=False, highlight=False, style="dim")
 
 
 def free_citations_text(record: dict) -> str:

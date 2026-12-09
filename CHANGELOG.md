@@ -1,5 +1,46 @@
 # Cambios
 
+## 0.7.0 — limpieza de presentación (solo modo render)
+
+Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 1326b8d6cd35. Solo `render.py`,
+`main.py`, `shell.py` y una línea comentada en `config.example.py`; nada de prompts, schemas, router, planner,
+verificador, topes, costos ni agentes. Crudo, `--quiet`, `--json-out` y bridge, byte-idénticos a 0.6.0.
+
+- **"Revisa antes de confiar:"** (antes "Antes de actuar", `render.evidence_table`): una línea por hallazgo con una
+  frase completa que dice qué pasa y qué revisar (`archivo:línea: … ; …`). Sin símbolos (–, ⚠, ?, ✗), sin tabla ni
+  recortes con "…": la consola salta de línea. Sigue siendo solo excepciones; sin nada que revisar no se muestra.
+  `evidence_rows` devuelve `(estilo, frase)`. La línea de la respuesta que trae cada cita con excepción y los valores
+  sin respaldo pasan a `/detalle` (`render.review_details`: `revisar ruta:línea: la respuesta dice "…"` y `datos sin
+  respaldo: a, b`), de un solo turno. Se quitan
+  `fit_source` y las constantes de ancho de la tabla (`PHRASE_CHARS`, `TABLE_MAX_WIDTH`, `NARROW_WIDTH`,
+  `_SOURCE_MIN`, `_PHRASE_MIN`, `_PAD`, `COMPACT_MAX_ROWS`): solo las usaba la tabla que se reemplaza.
+- **Enrutamiento y estimado en /detalle**: en modo render, `main._RouteLineCapture` envuelve el stderr del
+  orquestador y guarda la línea `→ agente (motivo) · estimado ~$X (mediana de N corridas)` en
+  `orchestrator.last_detail_lines`, primera de "Corrida" en `/detalle`; lo demás que va a ese stderr pasa igual. El
+  orquestador no cambia. Fuera de render la línea sale como siempre.
+- **Topes en /status**: el encabezado de arranque ya no los lleva; el panel "Sesión" de `/status` suma "Topes"
+  (sesión, ráfaga, modo libre y aviso diario si existe). El `/status` de texto (crudo) no cambia.
+- **Pie compacto / completo**: `PIE` en `<DATA_DIR>/config_local.py` (no en persona: no viaja al modelo).
+  `"compacto"` (default, también ante un valor desconocido): `● agente · perfil │ ✓ N/M │ /detalle`, sin costo,
+  barra ni segundos; el costo exacto queda en `/detalle`. `"completo"`: el pie de 0.6.0. En libre, compacto es
+  `libre · citas · /detalle` y `/detalle` suma la línea de costo de la sesión libre. Solo modo render.
+- Tests (`tests/test_presentacion_070.py`, modelo simulado, $0.00): bloque y pie compacto exactos al formato fijado
+  por el dev, con la cita y los valores en `/detalle` y de un solo turno; bloque sin símbolos ni recortes en 120, 60
+  y 40 columnas; la línea de enrutamiento no sale en el flujo y sí en `/detalle`, y fuera de render sigue en stderr;
+  topes en `/status` y no en el encabezado; pie compacto sin barra ni costo y completo como antes, también en libre;
+  crudo (REPL guiado y libre), `--quiet`, `--json-out` (salida y archivo) y bridge byte-idénticos a 0.6.0 (sha256
+  capturado con `git archive` de c004fca bajo el mismo conftest); huellas fijas. Se actualizan por diseño
+  `test_render_evidencia.py`, `test_render_pie.py` y `test_render_paneles.py` (formato del bloque y pie compacto por
+  defecto; los que prueban la barra fijan `PIE="completo"`) y el encabezado de `test_shell_nivel2.py` (sin topes).
+
+### Límites
+
+- La captura de la línea de enrutamiento reconoce el prefijo `→ ` de `router.describe`; si ese texto cambiara de
+  forma, la línea volvería a salir en el flujo (nunca se pierde).
+- En `/detalle`, la frase citada de la respuesta se muestra tal cual la escribió el modelo; si trae símbolos, son
+  suyos.
+- `PIE` no tiene validación en `minka doctor`; un valor distinto de "completo" cae en compacto sin aviso.
+
 ## 0.6.0 — /adjuntar en modo libre: archivo, imagen o texto pegado, de un solo uso
 
 Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 1326b8d6cd35. El adjunto viaja en el

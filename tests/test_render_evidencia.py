@@ -1,4 +1,4 @@
-"""0.2.23 — "Antes de actuar" (core/render.py): solo excepciones del verificador, pie de una línea, líneas de stderr
+"""0.2.23 — "Antes de actuar" (0.7.0: "Revisa antes de confiar:", core/render.py): solo excepciones del verificador, pie de una línea, líneas de stderr
 a /detalle en modo render, pie mínimo para saludos. Solo donde should_render da verdadero; en crudo la salida es byte
 a byte la de print_result. Sin red ni modelo."""
 
@@ -55,20 +55,33 @@ def _plain(width: int, text=TEXT, items=ITEMS, absences=ABSENCES, record=RECORD)
     return console.export_text(clear=False), console.export_text(styles=True)
 
 
+CRYPTIC = ("⚠", "✗", "–", "?", "…")  # 0.7.0: el bloque no usa símbolos ni recorta
+
+
+def _no_cryptic(plain: str) -> None:
+    body = plain.replace('"', "")  # las frases citadas de la respuesta pueden traer de todo; aquí no traen símbolos
+    for mark in CRYPTIC:
+        assert mark not in body, mark
+
+
 def test_caso_fijo_solo_excepciones_declaradas_sin_leer_y_cierre():
     rows = render.evidence_rows(TEXT, ITEMS, ABSENCES)
     assert len(rows) == 1  # las 14 ok no se listan; la ausencia no evaluable tampoco
-    style, source, status, phrase = rows[0]
-    assert (style, source, status) == (render.STYLE_WARN_BRIGHT, "builder/dynamo/transaction_dispatcher.go:94", "⚠ no encontré ese nombre en el archivo")
-    assert phrase.startswith("El despachador escribe en `TransactionDispatcher`") and "⚠" not in phrase
+    style, sentence = rows[0]
+    assert style == render.STYLE_WARN_BRIGHT
+    assert sentence.startswith("builder/dynamo/transaction_dispatcher.go:94: no encontré el nombre citado en ese "
+                               "archivo; confirma que la cita apunta al archivo correcto.")
+    assert "La respuesta dice" not in sentence  # 0.7.0: la línea citada va a /detalle (render.review_details)
+    assert render.review_details(TEXT, ITEMS, RECORD) == [
+        'revisar builder/dynamo/transaction_dispatcher.go:94: la respuesta dice "El despachador escribe en '
+        '`TransactionDispatcher` (builder/dynamo/transaction_dispatcher.go:94)"']
     plain, ansi = _plain(100)
     lines = [ln.rstrip() for ln in plain.splitlines()]
-    # una sola excepción: lista compacta, sin encabezado de columnas, sin regla y sin línea de cierre
-    assert lines[0] == "Antes de actuar" and lines[1].startswith("⚠  builder/dynamo/transaction_dispatcher.go:94  no encontré ese nombre en el archivo")
-    assert "Fuente" not in plain and "─" not in plain and "citas verificadas" not in plain
-    assert lines[-1] == "? 2 afirmaciones citan archivos que no abrí"
-    assert "pos/service/dispatch_1.go" not in plain and max(len(ln) for ln in lines) <= 100
-    assert _styled_with(ansi, BRIGHT_YELLOW, "⚠") and _styled_with(ansi, BRIGHT_YELLOW, "? 2 afirmaciones citan archivos que no abrí")
+    assert lines[0] == "Revisa antes de confiar:" and "Antes de actuar" not in plain
+    assert lines[-1] == "2 afirmaciones citan archivos que no se abrieron en esta corrida; ábrelos antes de confiar en ellas."
+    assert "pos/service/dispatch_1.go" not in plain and "Fuente" not in plain and "─" not in plain
+    _no_cryptic(plain)
+    assert _styled_with(ansi, BRIGHT_YELLOW, "builder/dynamo") and _styled_with(ansi, BRIGHT_YELLOW, "2 afirmaciones")
 
 
 def test_duplicados_por_prefijo_de_repo_y_colores_rojo_gris():
@@ -76,12 +89,18 @@ def test_duplicados_por_prefijo_de_repo_y_colores_rojo_gris():
              CitationItem("svc-api/x.go", 9, cit.STATUS_MISSING), CitationItem("b.go", None, cit.STATUS_OK),
              CitationItem("c.go", 3, cit.STATUS_AMBIGUOUS)]
     rows = render.evidence_rows("", items, REFUTED)
-    assert [r[1] for r in rows] == ["pos/a.go:9", "svc-api/x.go:9", "b.go", "c.go:3", "pos/…"]
-    assert [r[2] for r in rows] == ["✗ no existe", "✗ no existe", "– sin número de línea", "– ambigua (varios repos)", "✗ dicho como ausente, pero existe"]
+    assert [r[1] for r in rows] == [
+        "pos/a.go:9: ese archivo no existe en los repos; no te apoyes en esa cita sin encontrar el archivo real.",
+        "svc-api/x.go:9: ese archivo no existe en los repos; no te apoyes en esa cita sin encontrar el archivo real.",
+        "b.go: la cita no trae número de línea; ubica la línea antes de usarla.",
+        "c.go:3: esa ruta existe en más de un repo; confirma de cuál repo habla la respuesta.",
+        'La respuesta afirma que "ColaReintentos" no existe, pero la búsqueda lo encontró en pos; revisa esa '
+        "afirmación antes de confiar en ella.",
+    ]
     record = {**RECORD, "citations_total": 5, "citations_ok": 0, "claims_unread": 0}
     plain, ansi = _plain(100, text="No existe `ColaReintentos`.", items=items, absences=REFUTED, record=record)
-    assert _styled_with(ansi, BRIGHT_RED, "✗") and _styled_with(ansi, BRIGHT_BLACK, "–") and "✓" not in plain
-    assert "No existe `ColaReintentos`." in plain
+    assert _styled_with(ansi, BRIGHT_RED, "pos/a.go:9") and _styled_with(ansi, BRIGHT_BLACK, "c.go:3")
+    _no_cryptic(plain)
 
 
 def test_todo_ok_sin_tabla_y_sin_declaradas():
@@ -89,28 +108,22 @@ def test_todo_ok_sin_tabla_y_sin_declaradas():
     record = {**RECORD, "citations_total": 2, "citations_ok": 2, "claims_unread": 0}
     assert render.evidence_table("", items, ABSENCES, width=100, record=record) is None
     assert render.evidence_table("", [], None, width=100, record={}) is None
-    # solo declaradas sin leer: bloque con la línea "?" y el cierre, sin filas
+    # solo declaradas sin leer: el encabezado y esa frase
     plain, _ = _plain(100, items=items, record={**record, "claims_unread": 1})
-    assert "? 1 afirmación cita archivos que no abrí" in plain and "Fuente" not in plain and "citas verificadas" not in plain
+    assert plain.splitlines() == ["Revisa antes de confiar:",
+                                  "1 afirmación cita archivos que no se abrieron en esta corrida; ábrelos antes de "
+                                  "confiar en ella."]
 
 
 @pytest.mark.parametrize("width", [100, 60, 40])
-def test_anchos_100_60_40_sin_partir_estado_ni_linea(width):
+def test_anchos_100_60_40_sin_recortar_texto(width):
     plain, _ = _plain(width, absences=REFUTED, record={**RECORD, "citations_total": 15, "citations_ok": 14})
-    lines = plain.splitlines()
-    assert max(len(ln.rstrip()) for ln in lines) <= width
-    assert ":94" in plain and "nombre" in plain and "refutada" in plain or "existe" in plain
-    assert "Frase" not in plain  # la Fuente manda y a esta ruta no le sobran 24 columnas para la frase
-    if width < 100:
-        assert "…" in plain  # Fuente recortada por el principio
-    if width == 40:
-        assert "nombre no encontrado" in plain  # etiqueta corta
-    # con rutas cortas la Frase sí entra y usa el resto del ancho
-    corto = [CitationItem("a.go", 9, cit.STATUS_MISSING)]
-    plain_corto, _ = _plain(width, text="Una cita rota en a.go:9 que explica el flujo.", items=corto, absences=None,
-                            record={**RECORD, "citations_total": 1, "citations_ok": 0, "claims_unread": 0})
-    assert "Frase" not in plain_corto  # una fila: lista compacta, sin encabezado de columnas
-    assert ("Una cita rota en a.go:9" in plain_corto) is (width >= 60)
+    assert max(len(ln.rstrip()) for ln in plain.splitlines()) <= width
+    joined = "".join(plain.split())  # la consola parte líneas (y rutas largas); el texto llega completo en cualquier ancho
+    for needle in ("builder/dynamo/transaction_dispatcher.go:94: no encontré el nombre citado en ese archivo",
+                   '"ColaReintentos" no existe, pero la búsqueda lo encontró en pos'):
+        assert "".join(needle.split()) in joined, needle
+    _no_cryptic(plain)
 
 
 def test_no_color_conserva_el_texto(monkeypatch):
@@ -118,8 +131,9 @@ def test_no_color_conserva_el_texto(monkeypatch):
     console = _console(100, color=False)
     console.print(render.evidence_table(TEXT, ITEMS, ABSENCES, width=100, record=RECORD))
     plain = console.export_text(clear=False)
-    for token in ("Antes de actuar", "builder/dynamo/transaction_dispatcher.go:94", "⚠", "no encontré ese nombre en el archivo", "? 2 afirmaciones citan archivos que no abrí"):
-        assert token in plain, token
+    for token in ("Revisa antes de confiar:", "builder/dynamo/transaction_dispatcher.go:94",
+                  "no encontré el nombre citado en ese archivo", "2 afirmaciones citan archivos que no se abrieron"):
+        assert token in " ".join(plain.split()), token
     assert "\x1b[3" not in console.file.getvalue() and "\x1b[9" not in console.file.getvalue()
 
 

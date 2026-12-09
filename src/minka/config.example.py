@@ -33,3 +33,8 @@ REPOS_ROOT = "~/ruta/donde/clonas/los/repos"
 # Opcional: carpeta con el contexto vivo por proyecto (<proyecto>.md). Por defecto
 # <DATA_DIR>/active-context; descoméntalo si vive en otra parte (p. ej. la raíz del workspace).
 # ACTIVE_CONTEXT_DIR = "~/ruta/al/workspace/active-context"
+
+# Opcional (0.7.0): pie bajo cada respuesta en modo render. "compacto" (por defecto) muestra
+# agente · perfil · citas · /detalle y deja el costo exacto en /detalle; "completo" es el pie
+# con costo, barra de gasto y segundos. Solo presentación: no viaja al modelo.
+# PIE = "compacto"

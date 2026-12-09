@@ -44,9 +44,8 @@ def backend_label(cfg) -> str:
 
 
 def header(cfg, *, version: str, repo: tuple[str, str] | None, sso_minutes: int | None, project: str | None, origin: str | None) -> Group:
-    """Marca + frase y un panel con versión, proyecto (y cómo se resolvió), backend, topes y repo del cwd."""
-    from minka.core.orchestrator import budget
-
+    """Marca + frase y un panel con versión, proyecto (y cómo se resolvió), backend y repo del cwd. Los topes están en
+    /status (0.7.0)."""
     rows = Table.grid(padding=(0, 2))
     rows.add_column(style="dim", no_wrap=True)
     rows.add_column()
@@ -58,12 +57,6 @@ def header(cfg, *, version: str, repo: tuple[str, str] | None, sso_minutes: int 
         if sso_minutes and sso_minutes > 0:
             sso += f" · {sso_minutes} min"
         rows.add_row("sesión AWS", Text(sso, style="green" if sso_minutes and sso_minutes > 0 else "yellow"))
-    daily = float(getattr(cfg, "DAILY_MAX_USD", 0) or 0)
-    rows.add_row(
-        "topes",
-        f"sesión ${budget.session_max_usd():.2f} · ráfaga {budget.burst_n()} corridas a <{budget.burst_gap_seconds():g} s"
-        + (f" · aviso diario ${daily:.2f} (solo avisa)" if daily > 0 else ""),
-    )
     if repo:
         rows.add_row("repo (cwd)", f"{repo[0]}@{repo[1]}")
     title = Text.assemble(("minka", "bold blue"), ("  ", ""), (TAGLINE, "dim"))
@@ -147,6 +140,8 @@ def status_panels(fields: dict) -> list[Panel]:
     sesion.add_row("Sesión AWS", _mark(fields["aws"]))
     sesion.add_row("Backend", fields["backend"])
     sesion.add_row("Gasto", fields["gasto"])
+    if fields.get("topes"):
+        sesion.add_row("Topes", fields["topes"])
     sesion.add_row("Nivel", fields["nivel"])
     proyecto = Table.grid(padding=(0, 2))
     proyecto.add_column(style="dim", no_wrap=True)

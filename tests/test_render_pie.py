@@ -12,6 +12,7 @@ import pytest
 from rich.console import Console
 
 from minka import main as minka_main
+from minka.config_loader import config
 from minka.core import render
 from minka.core.orchestrator.absence_check import Absence, AbsenceResult
 from minka.core.orchestrator.citation_check import CitationItem
@@ -141,15 +142,17 @@ def test_modo_crudo_byte_a_byte_y_sin_pie_fuera_de_render():
 
 
 def test_print_footer_pasa_gasto_de_sesion_y_tope(monkeypatch):
+    monkeypatch.setattr(config, "PIE", "completo", raising=False)  # 0.7.0: la barra solo va en el pie completo
     monkeypatch.setattr(minka_main.budget, "session_max_usd", lambda: 5.0)
     record = {**RECORD, "claims_unread": 0}  # sin excepciones del verificador: sin tabla, solo el pie
     orch = SimpleNamespace(last_run_record=record, last_profile="breve", last_absences=NONE, last_citation_items=ITEMS, session_usd=2.5)
     with minka_main.console.capture() as cap:
         minka_main._print_footer(orch, shown=True, text="Texto")
-    assert "$0.13 ▰▰▰▰▰▱▱▱▱▱ │" in cap.get() and "Antes de actuar" not in cap.get()
+    assert "$0.13 ▰▰▰▰▰▱▱▱▱▱ │" in cap.get() and "Revisa antes de confiar" not in cap.get()
 
 
 def test_fallo_forzado_cae_al_pie_de_texto(monkeypatch):
+    monkeypatch.setattr(config, "PIE", "completo", raising=False)  # el pie compacto no dibuja la barra
     render.RENDER_ERRORS.clear()
     monkeypatch.setattr(render, "cost_bar", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("barra")))
     orch = SimpleNamespace(last_run_record=RECORD, last_profile="breve", last_absences=NONE, last_citation_items=ITEMS, session_usd=0.13)
@@ -183,17 +186,21 @@ def test_unsupported_values_lee_las_tres_formas_de_la_marca():
 
 def test_sin_respaldo_en_panel_punto_y_pie():
     rows = render.evidence_rows(TEXT_UNSUPPORTED, ITEMS, NONE, unsupported=2)
-    assert rows == [(render.STYLE_WARN_BRIGHT, "—", "⚠ 2 sin respaldo", "100362, 45708a4b")]
+    assert rows == [(render.STYLE_WARN_BRIGHT, "2 datos de la respuesta no aparecen en lo que se leyó; compruébalos "
+                                               "antes de usarlos.")]
+    assert render.review_details(TEXT_UNSUPPORTED, ITEMS, UNSUPPORTED_RECORD) == ["datos sin respaldo: 100362, 45708a4b"]
     console = _console(100)
     console.print(render.evidence_table(TEXT_UNSUPPORTED, ITEMS, NONE, width=100, record=UNSUPPORTED_RECORD))
     plain, ansi = console.export_text(clear=False), console.export_text(styles=True)
-    assert "⚠  —  2 sin respaldo" in plain and "100362, 45708a4b" in plain and _styled_with(ansi, "93", "⚠")
+    assert "2 datos de la respuesta no aparecen" in plain and "100362" not in plain and _styled_with(ansi, "93", "2 datos")
+    assert "⚠" not in plain and "—" not in plain
     assert render.footer_dot({**UNSUPPORTED_RECORD, "claims_unread": 0}, ITEMS, NONE) == render.DOT_WARN  # al menos ámbar
     plain, ansi = _footer(record={**UNSUPPORTED_RECORD, "claims_unread": 0})
     assert plain == REFERENCIA and _styled_with(ansi, YELLOW, "●")
     # sin valores en el texto: la fila queda con el conteo y la Frase vacía, nada inventado
     rows = render.evidence_rows("texto sin marcas", ITEMS, NONE, unsupported=1)
-    assert rows == [(render.STYLE_WARN_BRIGHT, "—", "⚠ 1 sin respaldo", "")]
+    assert rows == [(render.STYLE_WARN_BRIGHT, "1 dato de la respuesta no aparece en lo que se leyó; compruébalo "
+                                               "antes de usarlo.")]
 
 
 def test_check_solo_cuando_todas_las_citas_ok():
@@ -212,18 +219,18 @@ def test_espacio_antes_de_cada_separador_tambien_tras_la_barra():
     assert "│" not in plain.replace(" │ ", "")
 
 
-def test_lista_compacta_hasta_dos_filas_y_tabla_desde_tres():
-    def table(items):
-        console = _console(100)
-        console.print(render.evidence_table("", items, None, width=100, record={**RECORD, "claims_unread": 0}))
-        return console.export_text(clear=False)
+def test_una_frase_por_hallazgo_sin_tabla_con_dos_o_tres_filas():
+    def block(items):
+        console = _console(200)  # ancho de sobra: una línea de pantalla por hallazgo
+        console.print(render.evidence_table("", items, None, width=200, record={**RECORD, "claims_unread": 0}))
+        return console.export_text(clear=False).splitlines()
 
-    dos = table([CitationItem("pos/a.go", 9, cit.STATUS_MISSING), CitationItem("pos/b.go", 3, cit.STATUS_SYMBOL_ABSENT)])
-    assert "Fuente" not in dos and "─" not in dos and "✗  pos/a.go:9" in dos and "⚠  pos/b.go:3" in dos
-    tres = table([CitationItem("pos/a.go", 9, cit.STATUS_MISSING), CitationItem("pos/b.go", 3, cit.STATUS_SYMBOL_ABSENT),
+    dos = block([CitationItem("pos/a.go", 9, cit.STATUS_MISSING), CitationItem("pos/b.go", 3, cit.STATUS_SYMBOL_ABSENT)])
+    tres = block([CitationItem("pos/a.go", 9, cit.STATUS_MISSING), CitationItem("pos/b.go", 3, cit.STATUS_SYMBOL_ABSENT),
                   CitationItem("pos/c.go", 5, cit.STATUS_OUT_OF_RANGE)])
-    assert "Fuente" in tres and "Estado" in tres and "─" in tres
-    assert "citas verificadas" not in dos and "citas verificadas" not in tres
+    assert dos[0] == tres[0] == "Revisa antes de confiar:" and len(dos) == 3 and len(tres) == 4  # 0.7.0: sin tabla
+    assert tres[3] == "pos/c.go:5: el archivo tiene menos líneas que la citada; busca la línea correcta antes de usarla."
+    assert not any(tok in "\n".join(tres) for tok in ("Fuente", "Estado", "─", "✗", "⚠"))
 
 
 def test_linea_en_blanco_tras_el_pie_solo_en_render(monkeypatch):
@@ -245,7 +252,9 @@ def test_anchos_con_sin_respaldo_y_no_color(width, monkeypatch):
     console.print(render.evidence_table(TEXT_UNSUPPORTED, ITEMS, NONE, width=width, record=UNSUPPORTED_RECORD))
     console.print(render.footer(UNSUPPORTED_RECORD, "breve", NONE, items=ITEMS, session_usd=0.13, ceiling=5.0, width=width))
     plain = console.export_text(clear=False)
-    assert "⚠  —  " in plain and "sin respaldo" in plain and "? 1 afirmación cita archivos que no abrí" in plain
+    flat = "".join(plain.split())
+    assert "2datosdelarespuestanoaparecen" in flat and "⚠" not in plain and "…" not in plain
+    assert "1afirmacióncitaarchivosquenoseabrieronenestacorrida" in flat
     assert "● aviso architecture · breve │ $0.13" in plain and "\x1b[3" not in console.file.getvalue()
     pie = plain.strip().splitlines()[-1]
     # con la palabra de NO_COLOR ("aviso") el pie mide 6 columnas más: a 60 también se van los segundos

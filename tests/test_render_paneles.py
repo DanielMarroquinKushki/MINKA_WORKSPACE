@@ -181,8 +181,9 @@ def test_print_footer_solo_en_modo_render_y_con_registro():
     with minka_main.console.capture() as cap:
         minka_main._print_footer(orch, shown=True)
     out = cap.get()
-    assert "● architecture · breve │ $0.14 │ 0 s │ 2/4 citas │ /detalle" in out  # pie visual, sin barra sin gasto de sesión
-    assert "Antes de actuar" in out and "? 2 afirmaciones citan archivos que no abrí" in out  # bloque de excepciones (sin items: solo declaradas)
+    assert "● architecture · breve │ 2/4 citas │ /detalle" in out and "$0.14" not in out  # 0.7.0: pie compacto por defecto
+    flat = " ".join(out.split())  # bloque de excepciones (sin items: solo declaradas)
+    assert "Revisa antes de confiar:" in flat and "2 afirmaciones citan archivos que no se abrieron en esta corrida" in flat
 
 
 # ---------------------------------------------------------------------------

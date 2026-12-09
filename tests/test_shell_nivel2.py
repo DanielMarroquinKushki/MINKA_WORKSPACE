@@ -74,8 +74,9 @@ def test_encabezado_contenido_sin_red_y_no_color(monkeypatch, color):
     c = _console(width=100, color=color)
     c.print(shell.header(config, version="0.2.22", repo=("motor", "main"), sso_minutes=42, project="demo", origin="cwd"))
     out = c.file.getvalue()
-    for text in ("minka", shell.TAGLINE[:30], "0.2.22", "demo (cwd)", "Bedrock · perfil perfil", "token SSO vigente · 42 min", "aviso diario $20.00 (solo avisa)", "motor@main"):
+    for text in ("minka", shell.TAGLINE[:30], "0.2.22", "demo (cwd)", "Bedrock · perfil perfil", "token SSO vigente · 42 min", "motor@main"):
         assert text in out, text
+    assert "topes" not in out and "aviso diario" not in out  # 0.7.0: los topes viven en /status
     c = _console(width=40, color=color)
     c.print(shell.header(config, version="0.2.22", repo=None, sso_minutes=None, project=None, origin=None))  # angosta: no rompe
     assert "sin proyecto" in c.file.getvalue() and "sin token SSO vigente" in c.file.getvalue()
