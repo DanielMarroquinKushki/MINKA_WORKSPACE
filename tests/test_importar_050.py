@@ -200,4 +200,4 @@ def test_importar_en_el_arranque_y_la_ayuda_solo_en_render(tmp_path, monkeypatch
 
 def test_huellas_intactas():
     baseline.reset_cache()
-    assert baseline.compute_prompt_hash() == "a447c50efa60" and baseline.compute_minga_hash() == "1326b8d6cd35"
+    assert baseline.compute_prompt_hash() == "a447c50efa60" and baseline.compute_minga_hash() == "3fe7f95c1761"

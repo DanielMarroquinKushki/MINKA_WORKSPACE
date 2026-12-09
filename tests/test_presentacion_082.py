@@ -166,4 +166,4 @@ def test_crudo_quiet_json_out_y_bridge_byte_identicos_a_081(world, tmp_path, mon
 
 def test_huellas_intactas():
     baseline.reset_cache()
-    assert baseline.compute_prompt_hash() == "a447c50efa60" and baseline.compute_minga_hash() == "1326b8d6cd35"
+    assert baseline.compute_prompt_hash() == "a447c50efa60" and baseline.compute_minga_hash() == "3fe7f95c1761"

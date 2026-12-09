@@ -43,7 +43,7 @@ def test_huellas_del_guiado_y_de_minga_no_se_mueven():
     baseline.reset_cache()
     motor = (Path(__file__).parents[1] / "baseline" / "prompt_hash_motor.txt").read_text().strip()
     assert motor == "a447c50efa60" and baseline.compute_prompt_hash() == motor
-    assert baseline.compute_minga_hash() == "1326b8d6cd35"
+    assert baseline.compute_minga_hash() == "3fe7f95c1761"
 
 
 # ---------------------------------------------------------------------------

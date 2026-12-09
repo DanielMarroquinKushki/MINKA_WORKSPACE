@@ -24,6 +24,9 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24  # cabecera png sintética
 # sha256[:16] de los requests del mismo escenario con el árbol de 0.5.0 (git archive 3ba2702) y este conftest.
 GOLDEN_GUIDED = ["d35b4d14fa336fcd", "dedd262e0a39bfa9"]
 GOLDEN_FREE = ["7f28e2d9566e8ef8", "4e56880ea10dff64"]
+MINGA_FRASE_084 = ("- Si te preguntan qué es minka, cuáles son sus modos o qué puede hacer, no lo inventes: remite a /ayuda o a la "
+                   "guía docs/minka.md.\n")
+GOLDEN_FREE_084 = ["4b9a54c69d12b0ce", "b2c54059b97ca23e"]
 
 
 def _h(req) -> str:
@@ -76,12 +79,16 @@ def test_request_del_guiado_y_del_libre_sin_adjunto_byte_identicos_a_050(world, 
     o.mode = minga.MODE_FREE
     o.run("hola minga")
     o.run("¿sigues?")
-    assert [_h(r) for r in world.client.requests] == GOLDEN_FREE
+    # 0.8.4: el prompt de Minga suma una viñeta (autodescripción). Quitando SOLO esa línea del system, los requests de
+    # libre siguen siendo los de 0.5.0; con ella, dan la referencia nueva.
+    assert all(isinstance(r["system"], str) and r["system"].count(MINGA_FRASE_084) == 1 for r in world.client.requests)
+    assert [_h({**r, "system": r["system"].replace(MINGA_FRASE_084, "", 1)}) for r in world.client.requests] == GOLDEN_FREE
+    assert [_h(r) for r in world.client.requests] == GOLDEN_FREE_084
 
 
 def test_huellas_intactas():
     baseline.reset_cache()
-    assert baseline.compute_prompt_hash() == "a447c50efa60" and baseline.compute_minga_hash() == "1326b8d6cd35"
+    assert baseline.compute_prompt_hash() == "a447c50efa60" and baseline.compute_minga_hash() == "3fe7f95c1761"
 
 
 # ---------------------------------------------------------------------------

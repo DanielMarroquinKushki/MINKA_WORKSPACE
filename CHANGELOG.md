@@ -1,5 +1,30 @@
 # Cambios
 
+## 0.8.4 — autodescripción de minka
+
+`prompt_hash` del guiado sin cambio (aabeff39c4ee / a447c50efa60). **La huella de Minga cambia a propósito**:
+`minga_hash` pasa de 1326b8d6cd35 a 3fe7f95c1761 (motor y workspace) por una frase nueva en su prompt de sistema.
+Nada de schemas, router, planner, verificador, topes, costos ni agentes del guiado. Crudo, `--quiet`, `--json-out` y
+bridge, byte-idénticos a 0.8.3.
+
+- **`docs/minka.md`**: guía de uso breve escrita desde el código y este changelog: qué es minka, los dos modos y
+  `/modo`, los topes blandos con sus valores por defecto, los 16 comandos del REPL, la persona, la memoria con
+  aprobación y el retomar, y la seguridad (redacción y `MINKA_PRIVATE`). Es documentación de la herramienta: vive
+  solo en `docs/`, fuera de `projects/<p>/knowledge/`, así que no se carga ni se indexa en el knowledge de ningún
+  proyecto. La instalación con `uv tool` no incluye `docs/`: la guía está en el repo.
+- **Prompt de Minga** (`core/prompts/minga_prompt.py`, modo libre): una viñeta nueva en "Cómo trabajas": "Si te
+  preguntan qué es minka, cuáles son sus modos o qué puede hacer, no lo inventes: remite a /ayuda o a la guía
+  docs/minka.md." Primero `/ayuda`, que funciona siempre; después la guía, por si no hay repo clonado.
+- Tests previos ajustados: los ocho que fijan la huella de Minga pasan a 3fe7f95c1761 (`test_minga_041.py`,
+  `test_importar_050.py`, `test_adjunto_060.py` y `test_presentacion_070/080/081/082/083.py`); la parte del hash del
+  guiado no cambia. En `test_adjunto_060.py`, el test de requests byte-idénticos a 0.5.0 conserva los hashes viejos
+  del modo libre exigiendo que se cumplan al quitar solo la frase nueva del system, y suma los del request real con
+  la frase; los del guiado pasan sin cambio.
+- Tests (`tests/test_autodescripcion_084.py`, modelo simulado, $0.00): en modo libre "¿qué eres?" viaja con la frase
+  nueva en el system y la respuesta corta que remite a `/ayuda` y a `docs/minka.md` llega sin alterarse; la guía
+  existe, lista exactamente los comandos del REPL, sus valores por defecto coinciden con `config.py` y no está bajo
+  ningún knowledge; hash del guiado intacto y huella nueva de Minga estable; modos crudos byte-idénticos a 0.8.3.
+
 ## 0.8.3 — /tokens, tokens de la sesión y sin el $0.00 redundante (solo modo render)
 
 Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 1326b8d6cd35. Solo `shell.py`,

@@ -173,7 +173,7 @@ quedamos?" al abrir la sesión responde con el contexto vivo sin modelo.
   el mensaje user el contexto vivo del proyecto activo, su historial propio y la persona, todo redactado. Topes propios:
   `MINGA_MAX_ITERATIONS` (12) vueltas y `MINGA_SESSION_MAX_USD` (10) por sesión en un BudgetGate aparte. Hash propio:
   modelo (`MINGA_MODEL`), prompt (`minga_agent`) y herramientas viven fuera de `MODELS`, `AGENT_TOOLS` y
-  `PROMPT_NAMES`, así que el `prompt_hash` del guiado no se mueve; su huella va en `minga_hash` (motor: 1326b8d6cd35),
+  `PROMPT_NAMES`, así que el `prompt_hash` del guiado no se mueve; su huella va en `minga_hash` (motor: 3fe7f95c1761 desde 0.8.4, al sumar la frase de autodescripción; antes 1326b8d6cd35),
   solo en corridas libres. Fuente y router `libre`, fuera de las medianas del estimado. Las citas se verifican en modo
   informativo: el texto no se marca y el pie dice "N/M citas ✓ · resto: criterio" con el costo. `/modo` aparece en la
   barra, el arranque y `/ayuda` solo en modo render.
