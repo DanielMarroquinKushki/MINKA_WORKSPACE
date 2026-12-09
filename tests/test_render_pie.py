@@ -101,7 +101,11 @@ def test_saludo_solo_el_coste():
     orch = SimpleNamespace(last_run_record=SALUDO, last_profile=None, last_absences=None, last_citation_items=[], session_usd=0.0)
     with minka_main.console.capture() as cap:
         minka_main._print_footer(orch, shown=True, text="Hola")
-    assert cap.get().strip() == "$0.00"
+    assert cap.get() == ""  # 0.8.3: sin agente y a costo cero no se imprime la línea de costo (ni su línea en blanco)
+    orch.last_run_record = {**SALUDO, "cost_usd": 0.02}  # sin agente pero con costo: el pie mínimo sigue
+    with minka_main.console.capture() as cap:
+        minka_main._print_footer(orch, shown=True, text="Hola")
+    assert cap.get().strip() == "$0.02"
 
 
 @pytest.mark.parametrize(("width", "con_barra", "con_segundos"), [(100, True, True), (60, False, True), (40, False, False)])

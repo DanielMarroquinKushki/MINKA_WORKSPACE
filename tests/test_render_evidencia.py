@@ -155,7 +155,11 @@ def test_pie_una_linea_y_pie_minimo_para_saludos():
     orch = SimpleNamespace(last_run_record=saludo, last_profile=None, last_absences=None, last_citation_items=[], branches=None)
     with minka_main.console.capture() as cap:
         minka_main._print_footer(orch, shown=True, text="Hola")
-    assert cap.get().strip() == "$0.00"  # sin tabla ni ramas
+    assert cap.get() == ""  # 0.8.3: sin agente y a costo cero no se imprime la línea de costo
+    orch.last_run_record = {**saludo, "cost_usd": 0.02}  # sin agente pero con costo: el pie mínimo sigue
+    with minka_main.console.capture() as cap:
+        minka_main._print_footer(orch, shown=True, text="Hola")
+    assert cap.get().strip() == "$0.02"  # sin tabla ni ramas
 
 
 def test_modo_crudo_identico_y_stderr_a_detalle_solo_en_render(monkeypatch):

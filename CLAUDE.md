@@ -62,6 +62,17 @@ Backend y perfil AWS se configuran en `<DATA_DIR>/config_local.py` o en
     el `↩` y la fecha en el azul de los identificadores (`render.resume_text`, `STYLE_RESUME`) y el resto tenue. La
     barra inferior lista los mismos comandos que la línea "Comandos:" del arranque (`shell.SHORTCUTS`; se corta con
     `…` si no cabe) y ya no lleva fondo (`TOOLBAR_STYLE` sin `bg:`). Tests: `tests/test_presentacion_082.py`.
+  - **0.8.3 (`/tokens`)**: `/tokens` (solo modo render; en crudo sigue siendo comando desconocido) muestra una fila
+    por tarea con agente de la sesión (tarea, agente, entrada, salida, total, costo), la fila `total sesión` y
+    `leído de caché: N tokens (prefijo reutilizado)` (`shell.tokens_view`). Entrada = sin caché + escrito a caché +
+    leído de caché; total = entrada + salida: son los `tokens` del registro de corrida, los mismos del SDK con los
+    que se calcula el costo (no se guarda nada nuevo ni se recalcula). El total es la suma de las filas, `(sin
+    planner)`: puede diferir en centavos del gasto de `/status`. La lista vive en `main._LIVE_SESSION["runs"]`
+    (`main._remember_run`, tras cada corrida; `/clear` no la borra). `/status` en paneles suma `Tokens  N esta
+    sesión`. `/tokens` va en la línea "Comandos:" del arranque, en `shell.SHORTCUTS` y en "También:" de `/ayuda`,
+    las tres solo en render. Una respuesta sin agente y a costo cero ya no imprime la línea `$0.00`
+    (`main._print_footer`). No hay cifra de "contexto reutilizado" por bloques: el SDK no la desglosa. Tests:
+    `tests/test_presentacion_083.py`.
 - `minka stats [--day|--month] [--project] [--agent] [--source]`: tokens, cache, costo,
   rutas del router, cierres recortados, citas no encontradas y `prompt_hash` (línea base:
   sha256 de prompts + tools + MODELS; si aparece más de uno en el rango, las

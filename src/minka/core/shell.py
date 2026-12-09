@@ -37,7 +37,7 @@ LOGO_MARK = "╱╲"
 BANNER_GAP = 3  # columnas entre el logo y el panel
 PERSONA_DEFAULT = "por defecto"
 # Los mismos comandos, en el mismo orden, que la línea "Comandos:" del arranque en modo render (main.py).
-SHORTCUTS = "/ayuda /status /persona /modo /clear /detalle /blame /buscar /grep /leer /importar /adjuntar /copiar /bien /mal"
+SHORTCUTS = "/ayuda /status /persona /modo /clear /detalle /tokens /blame /buscar /grep /leer /importar /adjuntar /copiar /bien /mal"
 PROMPT_END = "› "
 MIXED_BRANCHES = "ramas mixtas"
 BRANCH_TIMEOUT = 2.0  # segundos por repo (git de solo lectura)
@@ -213,6 +213,8 @@ def status_panels(fields: dict) -> list[Panel]:
     sesion.add_row("Sesión AWS", _mark(fields["aws"]))
     sesion.add_row("Backend", fields["backend"])
     sesion.add_row("Gasto", fields["gasto"])
+    if fields.get("tokens"):
+        sesion.add_row("Tokens", fields["tokens"])
     if fields.get("topes"):
         sesion.add_row("Topes", fields["topes"])
     sesion.add_row("Nivel", fields["nivel"])
@@ -237,6 +239,62 @@ def status_panels(fields: dict) -> list[Panel]:
         Panel(proyecto, title="Proyecto y repos", border_style="cyan", expand=False),
         Panel(memoria, title="Memoria y feedback", border_style="cyan", expand=False),
     ]
+
+
+# -- /tokens (0.8.3): tokens por tarea de la sesión ------------------------------------------------------
+
+TOKENS_EMPTY = "Sin tareas con agente en esta sesión."
+TOKENS_TASK_CHARS = 48
+TOKENS_SCOPE_NOTE = "(sin planner)"
+_INPUT_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+
+
+def _thousands(n: int) -> str:
+    return f"{n:,}".replace(",", " ")
+
+
+def token_counts(record: dict) -> tuple[int, int, int]:
+    """(entrada, salida, leído de caché) de un registro de corrida. Entrada = todo lo enviado: sin caché + escrito a
+    caché + leído de caché, los mismos campos del SDK con los que se calcula el costo."""
+    tokens = record.get("tokens") or {}
+    return (sum(int(tokens.get(k) or 0) for k in _INPUT_KEYS), int(tokens.get("output_tokens") or 0),
+            int(tokens.get("cache_read_input_tokens") or 0))
+
+
+def session_tokens(runs: list[dict]) -> int:
+    """Total de tokens (entrada + salida) de las tareas con agente de la sesión."""
+    return sum(sum(token_counts(run["record"])[:2]) for run in runs or ())
+
+
+def tokens_view(runs: list[dict], width: int | None = None) -> Group | Text:
+    """/tokens: una fila por tarea con agente (tarea, agente, entrada, salida, total, costo), la fila de total de la
+    sesión y los tokens leídos de caché. `runs` = [{"task": pedido ya redactado, "agents": etiqueta, "record":
+    registro}]. Con `width` (ancho de la consola) la columna de la tarea se recorta para que los números nunca se
+    corten."""
+    if not runs:
+        return Text(TOKENS_EMPTY, style="dim")
+    sums = [0, 0, 0]
+    costs = [run["record"].get("cost_usd") for run in runs]
+    rows = []
+    for run, cost in zip(runs, costs, strict=True):
+        tin, tout, cached = token_counts(run["record"])
+        sums = [sums[0] + tin, sums[1] + tout, sums[2] + cached]
+        rows.append([" ".join((run.get("task") or "").split()), run.get("agents") or "?", _thousands(tin),
+                     _thousands(tout), _thousands(tin + tout), "$–" if cost is None else f"${cost:.2f}"])
+    foot = ["total sesión", "", _thousands(sums[0]), _thousands(sums[1]), _thousands(sums[0] + sums[1]),
+            f"${sum(c for c in costs if c is not None):.2f}"]
+    heads = ["tarea", "agente", "entrada", "salida", "total", "costo"]
+    fixed = sum(max(cell_len(r[n]) for r in [heads, foot, *rows]) for n in range(1, 6)) + 2 * 5  # columnas + separación
+    task_w = min(TOKENS_TASK_CHARS, max(len(foot[0]), (width or 200) - fixed))
+    table = Table(box=None, pad_edge=False, padding=(0, 2, 0, 0), header_style="dim", show_footer=True, footer_style="bold")
+    for n, name in enumerate(heads):
+        table.add_column(name, footer=foot[n], justify="left" if n < 2 else "right", no_wrap=True,
+                         style="dim" if n == 1 else None)
+    for row in rows:
+        table.add_row(row[0] if len(row[0]) <= task_w else row[0][: task_w - 1] + "…", *row[1:])
+    notes = Text(f"leído de caché: {_thousands(sums[2])} tokens (prefijo reutilizado) · entrada = todo lo enviado · "
+                 f"costo {TOKENS_SCOPE_NOTE}", style="dim")
+    return Group(table, notes)
 
 
 # -- prompt con contexto (0.2.30): "proyecto · rama › " --------------------------------------------------

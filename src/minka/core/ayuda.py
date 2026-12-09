@@ -142,5 +142,6 @@ def build(config, project: str | None, branches=None, live=None, render_mode: bo
     lines.extend(f"  · {q}" for q in suggested_questions(project, ticket(live_text), repos, since, first_heading(config, project)))
     modo = " /modo," if render_mode else ""
     importar = " /importar, /adjuntar," if render_mode else ""  # 0.5.0 y 0.6.0: ídem
-    lines.append(f"También: /status, /persona,{modo} /detalle, /bien, /mal, /buscar, /grep, /leer (sin modelo),{importar} /copiar, salir.")
+    tokens = " /tokens," if render_mode else ""  # 0.8.3: ídem
+    lines.append(f"También: /status, /persona,{modo} /detalle,{tokens} /bien, /mal, /buscar, /grep, /leer (sin modelo),{importar} /copiar, salir.")
     return [security.redact_for_screen(plain(ln))[0] for ln in lines]

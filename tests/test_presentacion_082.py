@@ -89,9 +89,9 @@ def test_barra_inferior_lista_los_mismos_comandos_que_el_arranque(tmp_path, monk
     out = " ".join(_open_render(tmp_path, monkeypatch).split())
     arranque = re.findall(r"/\w+", re.search(r"Comandos: (.*?) salir\.", out).group(1))
     assert arranque == shell.SHORTCUTS.split()  # mismos comandos y mismo orden
-    for cmd in ("/importar", "/adjuntar", "/persona"):
+    for cmd in ("/importar", "/adjuntar", "/persona", "/tokens"):
         assert cmd in shell.SHORTCUTS.split()
-    assert "/tokens" not in shell.SHORTCUTS  # no existe todavía
+    assert "/tokens" in shell.SHORTCUTS.split()  # 0.8.3: el comando ya existe y va en las dos listas
     barra = shell.toolbar_text(project="demo", repo=("motor", "main"), turns=1, session_usd=0.1, ceiling=5.0, width=200)
     assert barra == f"demo · motor@main · 1 turno · $0.10/$5.00 · {shell.SHORTCUTS}"
     angosta = shell.toolbar_text(project="demo", repo=("motor", "main"), turns=1, session_usd=0.1, ceiling=5.0, width=80)

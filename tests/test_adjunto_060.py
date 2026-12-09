@@ -215,5 +215,5 @@ def test_adjuntar_en_el_arranque_y_la_ayuda_solo_en_render(tmp_path, monkeypatch
     (tmp_path / "projects" / "demo" / "knowledge" / "extracted" / "architecture.md").write_text("# A\ntexto\n")
     plain, shown = ayuda.build(config, "demo"), ayuda.build(config, "demo", render_mode=True)
     assert "/adjuntar" not in plain[-1]
-    assert shown[-1] == ("También: /status, /persona, /modo, /detalle, /bien, /mal, /buscar, /grep, /leer (sin modelo), "
+    assert shown[-1] == ("También: /status, /persona, /modo, /detalle, /tokens, /bien, /mal, /buscar, /grep, /leer (sin modelo), "
                          "/importar, /adjuntar, /copiar, salir.")

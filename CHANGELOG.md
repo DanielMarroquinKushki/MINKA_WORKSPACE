@@ -1,5 +1,37 @@
 # Cambios
 
+## 0.8.3 — /tokens, tokens de la sesión y sin el $0.00 redundante (solo modo render)
+
+Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 1326b8d6cd35. Solo `shell.py`,
+`ayuda.py` y `main.py`; nada de prompts, schemas, router, planner, verificador, topes, cálculo de costo ni agentes.
+Crudo, `--quiet`, `--json-out` y bridge, byte-idénticos a 0.8.2.
+
+- **Tokens por corrida**: ya estaban en el registro (`tokens`: `input_tokens`, `output_tokens`,
+  `cache_creation_input_tokens`, `cache_read_input_tokens`, los del SDK con los que `pricing.cost_usd` calcula el
+  costo). No se guarda nada nuevo y el costo no se recalcula.
+- **`/tokens`** (solo modo render; en crudo sigue siendo "Comando desconocido"): tabla de las tareas con agente de la
+  sesión (`shell.tokens_view`) con tarea, agente, entrada, salida, total y costo, y la fila `total sesión`. Entrada =
+  todo lo enviado (sin caché + escrito a caché + leído de caché); total = entrada + salida, como la línea de resumen
+  de corrida. El total es la suma de las filas, `(sin planner)`: puede diferir en centavos del gasto de `/status`,
+  que sí suma el planner. Si la terminal es angosta se recorta la tarea, nunca un número. No llama al modelo. La
+  lista vive en memoria (`main._LIVE_SESSION["runs"]`, `main._remember_run`); `/clear` no la borra.
+- **Leído de caché**: `/tokens` cierra con `leído de caché: N tokens (prefijo reutilizado)`, la suma de
+  `cache_read_input_tokens`. Es la eficiencia del caché, no un "ahorro de contexto": los tokens de contexto vivo,
+  knowledge y decisiones no se pueden separar (el SDK los devuelve mezclados con el resto de la entrada) y el
+  ahorro por no releer los repos no es medible, así que no se muestra ninguna cifra de eso.
+- **`/status`** en paneles: fila `Tokens  N esta sesión` en "Sesión". El `/status` de texto no cambia.
+- **Listas**: `/tokens` tras `/detalle` en la línea "Comandos:" del arranque, en la barra inferior
+  (`shell.SHORTCUTS`, la misma lista) y en "También:" de `/ayuda`; las tres solo en modo render.
+- **Sin `$0.00` redundante**: una respuesta sin agente y a costo cero (saludo, ambiguo, estado de sesión) ya no
+  imprime la línea de costo (`main._print_footer`). Sin agente pero con costo, el pie mínimo sigue.
+- Tests previos ajustados: `tests/test_render_pie.py` y `tests/test_render_evidencia.py` (saludo sin `$0.00`, y con
+  costo sí), `tests/test_shell_nivel2.py`
+  y `tests/test_presentacion_082.py` (lista con `/tokens`), y la línea "También:" en `tests/test_minga_041.py`,
+  `tests/test_importar_050.py` y `tests/test_adjunto_060.py`.
+- Tests (`tests/test_presentacion_083.py`, datos sintéticos): tabla y total exactos; `/tokens`, `/status` y la
+  respuesta sin agente en el REPL; listas del arranque, barra y ayuda; crudo sin cambios; modos crudos
+  byte-idénticos a 0.8.2 y huellas.
+
 ## 0.8.2 — pulido de presentación (solo modo render)
 
 Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 1326b8d6cd35. Solo `render.py`,

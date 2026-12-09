@@ -405,11 +405,45 @@ def _print_status(turns: int, session_usd: float = 0.0, branches: str = "", feed
 
 
 def _print_status_nivel2(turns: int, session_usd: float = 0.0, branches: str = "", feedback: dict | None = None) -> None:
-    """/status en paneles por sección (solo nivel 2): mismos datos, color por estado."""
+    """/status en paneles por sección (solo nivel 2): mismos datos, color por estado, más los tokens de la sesión
+    (0.8.3; el /status de texto no los lleva)."""
     from minka.core import shell
 
-    for panel in shell.status_panels(_status_fields(turns, session_usd, branches, feedback)):
+    fields = _status_fields(turns, session_usd, branches, feedback)
+    fields["tokens"] = f"{metrics.fmt_tokens(shell.session_tokens(_LIVE_SESSION.get('runs') or []))} esta sesión"
+    for panel in shell.status_panels(fields):
         console.print(panel)
+
+
+def _remember_run(orchestrator, request: str) -> None:
+    """Suma la corrida recién cerrada a las tareas de la sesión que lista /tokens (0.8.3): solo las que tuvieron
+    agente, una vez cada una. Guarda el registro tal cual (los tokens del SDK con los que se calcula el costo) y el
+    pedido redactado para pantalla. Best-effort: nunca rompe el turno."""
+    try:
+        record = getattr(orchestrator, "last_run_record", None)
+        if not record or not record.get("plan"):
+            return
+        runs = _LIVE_SESSION.setdefault("runs", [])
+        if runs and runs[-1]["record"] is record:
+            return
+        from minka.core import security
+
+        libre = getattr(orchestrator, "last_mode", None) == minga.MODE_FREE
+        runs.append({"task": security.redact_for_screen(request or "")[0],
+                     "agents": minga.MODE_FREE if libre else metrics.agents_label(record), "record": record})
+    except Exception as exc:  # noqa: BLE001
+        render.note_render_error("remember_run", exc)
+
+
+def _print_tokens() -> None:
+    """/tokens (0.8.3, solo modo render): tokens por tarea de la sesión y total. Lee lo ya registrado; sin modelo."""
+    from minka.core import shell
+
+    try:
+        console.print(shell.tokens_view(_LIVE_SESSION.get("runs") or [], width=console.width))
+    except Exception as exc:  # noqa: BLE001
+        render.note_render_error("tokens", exc)
+        console.print(shell.TOKENS_EMPTY, markup=False, highlight=False)
 
 
 AYUDA_FALLBACK = "/ayuda no disponible ahora; prueba /status."
@@ -939,7 +973,9 @@ def _print_footer(orchestrator, shown: bool, text: str = "") -> None:
         orchestrator.last_review_lines = render.review_details(text, items, record) if record.get("plan") else []
     except Exception as exc:  # noqa: BLE001
         render.note_render_error("review_details", exc)
-    if record.get("plan"):  # saludos y respuestas sin agente: pie mínimo, sin tabla
+    if not record.get("plan") and not record.get("cost_usd"):
+        return  # 0.8.3: sin agente y a costo cero (saludo, ambiguo, estado de sesión) no hay línea de costo
+    if record.get("plan"):  # respuestas sin agente con costo: pie mínimo, sin tabla
         try:
             table = render.evidence_table(text, items, absences, width=console.width, record=record)
             if table is not None:
@@ -1399,6 +1435,7 @@ def main(
 
     if interactive:
         _LIVE_SESSION["orchestrator"] = orchestrator  # `memoria proponer` lee de aquí los turnos reales (0.2.34)
+        _LIVE_SESSION["runs"] = []  # tareas con agente de esta sesión, para /tokens y /status (0.8.3)
         reader = _make_reader()
         if nivel2 and reader.tty:
             from minka.core import shell
@@ -1442,8 +1479,9 @@ def main(
         console.print(f"[dim]Escribe tu pedido en español.{keys}[/dim]")
         modo = " /modo," if nivel2 and reader.tty else ""  # 0.4.1: solo en modo render; crudo, el de siempre
         importar = " /importar, /adjuntar," if nivel2 and reader.tty else ""  # 0.5.0 y 0.6.0: ídem
+        tokens = " /tokens," if nivel2 and reader.tty else ""  # 0.8.3: ídem
         console.print(
-            f"[dim]Comandos: /ayuda, /status, /persona,{modo} /clear, /detalle, /blame, /buscar, /grep, /leer,{importar} /copiar, /bien, /mal, salir.[/dim]\n"
+            f"[dim]Comandos: /ayuda, /status, /persona,{modo} /clear, /detalle,{tokens} /blame, /buscar, /grep, /leer,{importar} /copiar, /bien, /mal, salir.[/dim]\n"
         )
         try:
             while True:
@@ -1482,6 +1520,9 @@ def main(
                     continue
                 if low == "/ayuda":
                     _print_ayuda(orchestrator, render_mode=nivel2 and reader.tty)
+                    continue
+                if low == "/tokens" and nivel2 and reader.tty:
+                    _print_tokens()  # 0.8.3: solo modo render; en crudo sigue siendo comando desconocido
                     continue
                 if low == "/persona":
                     _print_persona()  # solo lectura: no escribe nada ni llama al modelo
@@ -1546,11 +1587,13 @@ def main(
                     _check_absences(orchestrator, result)
                     _print_footer(orchestrator, shown, result if isinstance(result, str) else "")
                 _print_run_summary(orchestrator, quiet, shown=shown)
+                _remember_run(orchestrator, user_input)
                 _refresh_prompt()
         except (KeyboardInterrupt, EOFError):
             pass
         _propose_memory_on_exit(orchestrator)
         _LIVE_SESSION.pop("orchestrator", None)
+        _LIVE_SESSION.pop("runs", None)
         console.print("\nSesión terminada. Hasta luego.")
 
 
