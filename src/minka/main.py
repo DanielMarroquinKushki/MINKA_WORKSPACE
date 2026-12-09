@@ -1598,7 +1598,8 @@ def _print_resume_notice() -> None:
     try:
         data = checkpoint.load(config, getattr(config, "ACTIVE_PROJECT", None))
         if data:
-            console.print(checkpoint.notice_line(data), markup=False, highlight=False, style="dim", soft_wrap=True)
+            with console.use_theme(render.render_theme(console)):
+                console.print(render.resume_text(checkpoint.notice_line(data), data.get("ts")), highlight=False, soft_wrap=True)
     except Exception:  # noqa: BLE001 — el aviso es adicional
         pass
 

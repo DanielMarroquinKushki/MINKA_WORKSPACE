@@ -36,7 +36,8 @@ _LOGO_STYLES = ("yellow",) * 4 + ("green",) * 5 + ("dim",)
 LOGO_MARK = "╱╲"
 BANNER_GAP = 3  # columnas entre el logo y el panel
 PERSONA_DEFAULT = "por defecto"
-SHORTCUTS = "/ayuda /status /modo /detalle /bien /mal /buscar /grep /leer /copiar"
+# Los mismos comandos, en el mismo orden, que la línea "Comandos:" del arranque en modo render (main.py).
+SHORTCUTS = "/ayuda /status /persona /modo /clear /detalle /blame /buscar /grep /leer /importar /adjuntar /copiar /bien /mal"
 PROMPT_END = "› "
 MIXED_BRANCHES = "ramas mixtas"
 BRANCH_TIMEOUT = 2.0  # segundos por repo (git de solo lectura)
@@ -156,10 +157,10 @@ def toolbar_text(*, project: str | None, repo: tuple[str, str] | None, turns: in
     return fit(" · ".join(parts), width or shutil.get_terminal_size((0, 0)).columns)
 
 
-# Estilo de la barra inferior (prompt_toolkit): sin el fondo invertido por defecto, solo los 16 colores ANSI
-# (tonos tenues). Con NO_COLOR, sin color alguno.
+# Estilo de la barra inferior (prompt_toolkit): sin el fondo invertido por defecto ni fondo de color (0.8.2: se
+# distingue solo por el color del texto), solo los 16 colores ANSI (tonos tenues). Con NO_COLOR, sin color alguno.
 TOOLBAR_STYLE = {
-    "bottom-toolbar": "noreverse bg:ansiblack ansigray",
+    "bottom-toolbar": "noreverse ansigray",
     "bottom-toolbar.text": "noreverse",
     "bottom-toolbar.project": "noreverse bold ansicyan",
     "bottom-toolbar.mode": "noreverse bold ansigreen",

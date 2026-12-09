@@ -53,6 +53,15 @@ Backend y perfil AWS se configuran en `<DATA_DIR>/config_local.py` o en
     <fecha>`, que suelta los tramos del final si tampoco cabe (nunca se parte). El usuario es `MINKA_USER` o
     `getpass.getuser()` completo. Los datos salen de `main._banner_fields`, todos locales y cada uno tolerante a
     fallos; el conteo de pendientes no aplica la retención (no borra). Tests: `tests/test_presentacion_081.py`.
+  - **0.8.2 (pulido)**: el recuadro de cada sección va en gris fijo (`render.STYLE_BORDER` = `bright_black`, borde
+    y título; `dim` dependía del terminal) con un espacio tras `│` (`padding=(0, 1)`; las viñetas siguen sin la
+    columna extra). La cita sube a `#3cc4a0` (79 en 256 colores) para separarse del identificador. Las etiquetas
+    `(doc: X)` van enteras en gris apagado (`STYLE_DOC`, `#6c6c6c`), aplicado después de las citas. El pie no
+    muestra `✓` si hay ausencias (`_citations_part(record, said)`): sale `N/M citas` y el punto `●` pasa a ámbar
+    (`footer_dot`). La línea "↩ Retomando…" pinta
+    el `↩` y la fecha en el azul de los identificadores (`render.resume_text`, `STYLE_RESUME`) y el resto tenue. La
+    barra inferior lista los mismos comandos que la línea "Comandos:" del arranque (`shell.SHORTCUTS`; se corta con
+    `…` si no cabe) y ya no lleva fondo (`TOOLBAR_STYLE` sin `bg:`). Tests: `tests/test_presentacion_082.py`.
 - `minka stats [--day|--month] [--project] [--agent] [--source]`: tokens, cache, costo,
   rutas del router, cierres recortados, citas no encontradas y `prompt_hash` (línea base:
   sha256 de prompts + tools + MODELS; si aparece más de uno en el rango, las

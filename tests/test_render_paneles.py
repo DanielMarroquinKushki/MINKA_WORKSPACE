@@ -30,7 +30,7 @@ ITEMS = [
     CitationItem("handlers/auth.go", None, cit.STATUS_OK),
 ]
 GREEN, YELLOW, RED, DIM = "32", "33", "31", "2"
-CITE = "38;2;42;161;152"  # 0.8.0: la cita verificada va en verde-azulado (render.COLOR_CITE), ya no en verde
+CITE = "38;2;60;196;160"  # 0.8.0: la cita verificada va en verde-azulado (render.COLOR_CITE; 0.8.2: #3cc4a0), ya no en verde
 
 
 def _console(width: int = 90, **kw) -> Console:

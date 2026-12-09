@@ -24,6 +24,7 @@ daltonismo), y `footer` arma la línea de cobertura para stdout. En modo crudo d
 
 0.8.0: identificadores en línea sin fondo (STYLE_CODE), citas ruta:número en STYLE_CITE y texto pegado al borde
 izquierdo del panel (sin padding izquierdo ni columna en blanco antes de las viñetas).
+0.8.2: recuadro en gris fijo con un espacio tras el borde, "(doc: X)" en gris apagado y pie sin ✓ si hay ausencias.
 """
 
 from __future__ import annotations
@@ -102,9 +103,16 @@ STYLE_OK, STYLE_WARN, STYLE_BAD, STYLE_INFO = "green", "yellow", "red", "dim"
 # STYLE_* son nombres de estilo que resuelve el tema activo. Rich baja el hex a 256 colores (67 / 36) y lo quita con
 # NO_COLOR; en 16 colores el más cercano al azul acero es el gris claro, así que ahí van fijos azul y cian.
 STYLE_CODE, STYLE_CITE = "markdown.code", "minka.cite"
-COLOR_CODE, COLOR_CITE = "#5f87af", "#2aa198"
-RENDER_THEME = Theme({STYLE_CODE: COLOR_CODE, STYLE_CITE: COLOR_CITE})
-RENDER_THEME_16 = Theme({STYLE_CODE: "blue", STYLE_CITE: "cyan"})
+COLOR_CODE, COLOR_CITE = "#5f87af", "#3cc4a0"  # 0.8.2: cita más verde y clara (79 en 256 colores) para separarla
+# 0.8.2: etiquetas "(doc: X)" en gris apagado (sin `dim` encima, que las volvería ilegibles); "↩" y fecha de la línea
+# de retomar en el azul de los identificadores, sin atenuar; recuadro de sección en gris fijo (`dim` depende del terminal).
+STYLE_DOC, STYLE_RESUME, STYLE_BORDER = "minka.doc", "minka.resume", "bright_black"
+COLOR_DOC = "#6c6c6c"
+RENDER_THEME = Theme({STYLE_CODE: COLOR_CODE, STYLE_CITE: COLOR_CITE, STYLE_DOC: f"not dim {COLOR_DOC}",
+                      STYLE_RESUME: f"not dim {COLOR_CODE}"})
+RENDER_THEME_16 = Theme({STYLE_CODE: "blue", STYLE_CITE: "cyan", STYLE_DOC: "not dim bright_black",
+                         STYLE_RESUME: "not dim blue"})
+_DOC_LABEL_RE = re.compile(r"\(doc:[^)\n]*\)")
 
 
 def render_theme(console: Console) -> Theme:
@@ -162,7 +170,19 @@ def colorize(text: Text, styles: dict[str, str] | None) -> Text:
         style = styles.get(key) or (STYLE_CITE if m.group(2) else None)
         if style:
             text.stylize(style, m.start(), m.end())
+    text.highlight_regex(_DOC_LABEL_RE, STYLE_DOC)  # al final: la etiqueta entera uniforme, también su ruta
     return text
+
+
+def resume_text(line: str, ts: str | None = None) -> Text:
+    """Línea "↩ Retomando la sesión del <fecha> · …" (0.8.2): tenue, con el "↩" y la fecha en STYLE_RESUME. Mismo texto."""
+    out = Text(line, style="dim")
+    if line.startswith("↩"):
+        out.stylize(STYLE_RESUME, 0, 1)
+    at = line.find(ts) if ts else -1
+    if at >= 0:
+        out.stylize(STYLE_RESUME, at, at + len(ts))
+    return out
 
 
 def inline_code_text(line: str) -> Text:
@@ -328,10 +348,10 @@ def print_response(
                 console.print(
                     Panel(
                         ColorMarkdown(body, styles),
-                        title=Text(title, style="bold") if title else None,
+                        title=Text(title, style=f"bold {STYLE_BORDER}") if title else None,
                         title_align="left",
-                        border_style="dim",
-                        padding=(0, 1, 0, 0),
+                        border_style=STYLE_BORDER,
+                        padding=(0, 1),
                     )
                 )
     except Exception as exc:  # noqa: BLE001 — el dibujo nunca se lleva la respuesta
@@ -516,7 +536,8 @@ DOT_OK, DOT_WARN, DOT_BAD, DOT_NONE = (STYLE_OK, "ok"), (STYLE_WARN, "aviso"), (
 
 def footer_dot(record: dict, items=None, absences=None) -> tuple[str, str]:
     """Estado del pie como (estilo, palabra). Rojo: cita inexistente/fuera de rango/fuera de REPOS o ausencia
-    refutada. Ámbar: algo declarado sin leer, símbolo lejano/ausente o cita ambigua. Gris: sin citas. Verde: todo ok."""
+    refutada. Ámbar: algo declarado sin leer, símbolo lejano/ausente, cita ambigua o alguna ausencia dicha (aunque no
+    esté refutada). Gris: sin citas. Verde: todo ok."""
     statuses = {getattr(i, "status", None) for i in (items or ())}
     if (
         int(record.get("citations_missing") or 0)
@@ -528,6 +549,7 @@ def footer_dot(record: dict, items=None, absences=None) -> tuple[str, str]:
     if (
         int(record.get("claims_unread") or 0)
         or int(record.get("claims_unsupported") or 0)
+        or int(getattr(absences, "said", 0) or 0)  # 0.8.2: con "ausencias N" al lado el punto no queda verde
         or far
         or statuses & {cit.STATUS_SYMBOL_MOVED, cit.STATUS_SYMBOL_ABSENT, cit.STATUS_AMBIGUOUS}
     ):
@@ -592,7 +614,7 @@ def footer(
         if with_seconds:
             out.append(FOOTER_SEP + seconds)
         out.append(FOOTER_SEP)
-        cites, cites_style = _citations_part(record)
+        cites, cites_style = _citations_part(record, said)
         out.append(cites, style=cites_style)
         if said:
             out.append(FOOTER_SEP)
@@ -608,10 +630,12 @@ def footer(
     return line
 
 
-def _citations_part(record: dict) -> tuple[str, str]:
+def _citations_part(record: dict, said: int = 0) -> tuple[str, str]:
+    """`✓ N/M` en verde solo si todas las citas están ok y la respuesta no trae ausencias (0.8.2: con "ausencias N"
+    al lado el ✓ daría una falsa señal de todo bien); si no, `N/M citas` sin marca."""
     total = int(record.get("citations_total") or 0)
     ok = int(record.get("citations_ok") or 0)
-    return (f"✓ {ok}/{total}", STYLE_OK) if total and ok == total else (f"{ok}/{total} citas", STYLE_INFO)
+    return (f"✓ {ok}/{total}", STYLE_OK) if total and ok == total and not said else (f"{ok}/{total} citas", STYLE_INFO)
 
 
 def _compact_footer(record: dict, profile: str | None, absences, items) -> Text:
@@ -624,9 +648,9 @@ def _compact_footer(record: dict, profile: str | None, absences, items) -> Text:
         out.append(" " + dot_word)
     out.append(f" {metrics.agents_label(record)} · {profile or '?'}")
     out.append(FOOTER_SEP)
-    cites, style = _citations_part(record)
-    out.append(cites, style=style)
     said = int(getattr(absences, "said", 0) or 0)
+    cites, style = _citations_part(record, said)
+    out.append(cites, style=style)
     if said:
         out.append(FOOTER_SEP)
         out.append(f"ausencias {said}", style=STYLE_BAD if getattr(absences, "refuted", 0) else STYLE_INFO)

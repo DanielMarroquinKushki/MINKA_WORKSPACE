@@ -1,5 +1,34 @@
 # Cambios
 
+## 0.8.2 — pulido de presentación (solo modo render)
+
+Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 1326b8d6cd35. Solo `render.py`,
+`shell.py` y `main.py`; nada de prompts, schemas, router, planner, verificador, topes, costos ni agentes. Crudo,
+`--quiet`, `--json-out` y bridge, byte-idénticos a 0.8.1.
+
+- **Recuadro de sección**: borde y título en gris fijo (`render.STYLE_BORDER` = `bright_black`) en vez de `dim`, que
+  en algunos terminales casi no se ve. Vuelve el espacio tras el borde izquierdo (`padding=(0, 1)`); las viñetas y
+  los números siguen sin la columna en blanco extra de rich.
+- **Cita más separada del identificador**: `COLOR_CITE` pasa de `#2aa198` a `#3cc4a0`, más verde y más clara (79 en
+  256 colores; en 16 sigue cian). El identificador no cambia (`#5f87af`, 67).
+- **`(doc: X)`** en gris apagado (`render.STYLE_DOC`, `#6c6c6c`; 242 en 256 colores, gris oscuro en 16), aplicado
+  después de las citas: la etiqueta entera queda uniforme aunque traiga una ruta con número. Solo color.
+- **Pie**: el `✓` no sale cuando la respuesta trae ausencias (`ausencias N` con N ≥ 1); queda `N/M citas`, sin
+  verde, en el pie completo y en el compacto. El punto `●` pasa a ámbar en ese caso (`footer_dot`; rojo si alguna
+  está refutada, como antes), para no dejar señal verde junto a una ausencia.
+- **Línea de retomar**: el `↩` y la fecha van en el azul de los identificadores, sin atenuar (`render.resume_text`,
+  `STYLE_RESUME`); el resto sigue tenue. Sin fondo; el texto no cambia.
+- **Barra inferior**: `shell.SHORTCUTS` lista los mismos comandos y en el mismo orden que la línea "Comandos:" del
+  arranque (suma `/persona`, `/clear`, `/blame`, `/importar` y `/adjuntar`); si no cabe se corta con `…` como antes.
+  `/tokens` no existe todavía y no se lista. Sin fondo negro (`TOOLBAR_STYLE` sin `bg:ansiblack`): se distingue
+  solo por el color del texto.
+- Tests previos ajustados: `tests/test_presentacion_080.py` (un espacio tras el borde, color de cita, 256 colores y,
+  con `NO_COLOR`, que el borde ya no lleva `dim`), `tests/test_render_paneles.py` (color de cita) y
+  `tests/test_shell_nivel2.py` (lista de la barra).
+- Tests (`tests/test_presentacion_082.py`, datos sintéticos): recuadro completo por sección; identificador y cita
+  distintos; `(doc: X)` en gris; barra con los comandos del arranque y sin fondo; pie sin `✓` con ausencias; línea
+  de retomar; modos crudos byte-idénticos a 0.8.1 y huellas.
+
 ## 0.8.1 — banner de arranque con logo y ancho adaptable (solo modo render con TTY)
 
 Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 1326b8d6cd35. Solo `shell.py` y

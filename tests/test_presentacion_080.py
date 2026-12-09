@@ -17,7 +17,7 @@ from minka.core.tools.analysis import citations as cit
 from test_minga_040 import world  # noqa: F401 — fixture compartida
 from test_presentacion_070 import GOLDEN_060, _scenarios
 
-CODE, CITE, YELLOW, RED, BLUE, CYAN = "38;2;95;135;175", "38;2;42;161;152", "33", "31", "34", "36"
+CODE, CITE, YELLOW, RED, BLUE, CYAN = "38;2;95;135;175", "38;2;60;196;160", "33", "31", "34", "36"
 TEXTO = (
     "## Cifrado\n"
     "La llave sale de `apc_hash` en `kms.go` (ver pos/service/kms.go:42 y `pos/a.go:7`).\n\n"
@@ -72,12 +72,14 @@ def test_margen_izquierdo_pegado_al_borde_con_paneles():
     assert lines[0].startswith("╭─ Cifrado ─") and lines[-1].startswith("╰─")  # la caja del panel se conserva
     body = lines[1:-1]
     assert all(ln.startswith("│") and ln.endswith("│") for ln in body)
-    for esperado in ("│La llave sale de apc_hash", "│• usa Sign", "│  • detalle", "│1 uno", "│2 dos"):
+    # 0.8.2: exactamente un espacio tras el borde; las viñetas siguen sin la columna en blanco extra de rich
+    for esperado in ("│ La llave sale de apc_hash", "│ • usa Sign", "│   • detalle", "│ 1 uno", "│ 2 dos"):
         assert any(ln.startswith(esperado) for ln in body), esperado
-    assert any(ln.startswith("│ func A() {}") for ln in body)  # el bloque de código conserva su espacio
+    assert any(ln.startswith("│  func A() {}") for ln in body)  # el bloque de código conserva su espacio
+    assert not any(ln.startswith(("│  La", "│  •", "│  1", "│La", "│•", "│1")) for ln in body)
     largo, _ = _render("## L\n- " + "palabra " * 12, width=40)
     cuerpo = [ln for ln in largo.splitlines()[1:-1] if ln.strip("│ ")]
-    assert [ln[:3] for ln in cuerpo] == ["│• ", "│  ", "│  "]  # la continuación alinea con el texto
+    assert [ln[:4] for ln in cuerpo] == ["│ • ", "│   ", "│   "]  # la continuación alinea con el texto
 
 
 def test_no_color_sin_escapes_de_color_y_texto_igual(monkeypatch):
@@ -86,14 +88,15 @@ def test_no_color_sin_escapes_de_color_y_texto_igual(monkeypatch):
     render.print_response(TEXTO, console, render=True, rule=False)
     render.print_response("Usa `kms.go` y pos/a.go:3", console, render=True, rule=False)
     out, plain = console.file.getvalue(), console.export_text()
-    assert "\x1b[3" not in out and "\x1b[4" not in out and "\x1b[2m" in out  # sin color; el atenuado del borde sigue
-    assert "│La llave sale de apc_hash en kms.go (ver pos/service/kms.go:42 y pos/a.go:7)." in plain
+    assert "\x1b[3" not in out and "\x1b[4" not in out and "\x1b[9" not in out  # sin color (0.8.2: tampoco el gris del borde)
+    assert "\x1b[1m Cifrado " in out and "╭─" in plain and "╰─" in plain  # la caja y el título en negrita siguen
+    assert "│ La llave sale de apc_hash en kms.go (ver pos/service/kms.go:42 y pos/a.go:7)." in plain
     assert "Usa kms.go y pos/a.go:3" in plain
 
 
 def test_256_colores_baja_al_ansi_mas_cercano():
     code, cite = Color.parse(render.COLOR_CODE), Color.parse(render.COLOR_CITE)
-    assert (code.downgrade(ColorSystem.EIGHT_BIT).number, cite.downgrade(ColorSystem.EIGHT_BIT).number) == (67, 36)
+    assert (code.downgrade(ColorSystem.EIGHT_BIT).number, cite.downgrade(ColorSystem.EIGHT_BIT).number) == (67, 79)
     c256 = Console(force_terminal=True, color_system="256", file=io.StringIO())
     assert render.render_theme(c256) is render.RENDER_THEME
 
