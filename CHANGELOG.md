@@ -1,5 +1,31 @@
 # Cambios
 
+## 0.8.5 — respuesta fija de "¿qué eres?" al día
+
+Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 3fe7f95c1761. Solo el texto que devuelve
+`router.meta_reply`; las frases que disparan la ruta (`_META_PHRASES`), el enrutamiento, prompts de sistema, schemas,
+planner, verificador, topes, costos y agentes no cambian. No llama al modelo ($0.00). Los escenarios crudo, `--quiet`,
+`--json-out` y bridge, byte-idénticos a 0.8.4.
+
+- **Respuesta meta** (modo guiado, sin agente): "Soy minka: respondo sobre tu código con citas archivo:línea
+  comprobadas contra los repos del proyecto. Tengo dos modos: guiado (por defecto; un router elige el agente que
+  atiende cada pedido) y libre (conversación directa con Minga, que solo lee y busca). En el REPL se cambia con /modo
+  libre o /modo guiado. Para ver qué puedes hacer en este proyecto usa /ayuda; la guía completa está en
+  docs/minka.md." Remite primero a `/ayuda` y luego a la guía, igual que Minga en libre.
+- Ya no lista agentes: la versión anterior incluía `meta`, que con `META_AGENT_ENABLED = False` (el valor por
+  defecto) no es alcanzable. Tampoco lista flags ni otros comandos; los únicos que nombra (`/modo`, `/ayuda`) los
+  atiende el REPL en cualquier modo de salida. La firma de `meta_reply` no cambia.
+- El texto es el mismo en todos los modos de salida: una pregunta meta en crudo o por el bridge devuelve la respuesta
+  nueva. Ningún script del workspace (`bridge.py`, `k`) comparaba el texto anterior.
+- Casos golden del router (`core/evals/routing_cases.json`): los dos de la ruta meta exigían fragmentos del texto
+  anterior (`stats`, `architecture`, `Agentes`); ahora exigen `/ayuda` y `docs/minka.md`, y `/modo`. Solo cambia
+  `reply_contains`; ruta, agentes y llamada al planner se comprueban igual.
+- `docs/minka.md` pasa a "versión 0.8.5" y `tests/test_autodescripcion_084.py` compara esa versión con la de
+  `pyproject.toml` sin literal: la guía debe actualizarse en cada versión.
+- Tests (`tests/test_meta_085.py`, sin modelo): "¿qué eres?" y variantes devuelven el texto exacto por la ruta
+  `meta`, sin agente, sin llamada al cliente y a costo cero; no nombra agentes y solo menciona comandos que el REPL
+  atiende; `_META_PHRASES` intacto; huellas intactas; modos crudos byte-idénticos a 0.8.4.
+
 ## 0.8.4 — autodescripción de minka
 
 `prompt_hash` del guiado sin cambio (aabeff39c4ee / a447c50efa60). **La huella de Minga cambia a propósito**:

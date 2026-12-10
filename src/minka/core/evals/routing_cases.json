@@ -333,8 +333,8 @@
         "router": "meta",
         "llm_called": false,
         "reply_contains": [
-          "stats",
-          "architecture"
+          "/ayuda",
+          "docs/minka.md"
         ],
         "line_contains": [
           "meta sobre"
@@ -547,7 +547,7 @@
         "router": "meta",
         "llm_called": false,
         "reply_contains": [
-          "Agentes"
+          "/modo"
         ]
       }
     },

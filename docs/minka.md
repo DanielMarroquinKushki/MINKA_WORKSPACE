@@ -1,6 +1,6 @@
 # minka — guía de uso
 
-Guía breve de la herramienta, escrita a partir del código y del `CHANGELOG.md` (versión 0.8.4). Es documentación de
+Guía breve de la herramienta, escrita a partir del código y del `CHANGELOG.md` (versión 0.8.5). Es documentación de
 minka, no de ningún proyecto: no forma parte del knowledge que minka carga o indexa. Para lo que pasa en tu proyecto
 ahora mismo, usa `/ayuda` dentro del REPL.
 

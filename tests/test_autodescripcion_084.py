@@ -80,7 +80,9 @@ def test_la_guia_es_fiel_a_los_valores_por_defecto_y_al_changelog():
         assert f"`{campo}`" in text and all(v in text for v in valores)
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     version = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(), re.MULTILINE).group(1)
-    assert version == "0.8.4" and f"versión {version}" in text and changelog.splitlines()[2].startswith(f"## {version} ")
+    # Sin literal: la guía y el changelog deben nombrar la versión vigente de pyproject.toml en cada versión nueva.
+    assert re.fullmatch(r"\d+\.\d+\.\d+", version) and re.findall(r"\(versión (\d+\.\d+\.\d+)\)", text) == [version]
+    assert changelog.splitlines()[2].startswith(f"## {version} ")
     for hito in ("/tokens", "/adjuntar", "/importar", "/persona", "/modo"):  # cada comando tardío está en el changelog
         assert hito in changelog and hito in text
 

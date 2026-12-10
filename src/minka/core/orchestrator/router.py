@@ -511,15 +511,16 @@ def state_reply(request: str, session_turns: list[dict], render: bool | None = N
 
 
 def meta_reply(request: str, agent_names: tuple[str, ...]) -> str | None:
+    """Texto fijo ($0.00) para "¿qué eres?" y similares (_META_PHRASES). Desde 0.8.5 no lista agentes (`agent_names`
+    se conserva por la firma): dice qué es, los dos modos y remite a /ayuda y a docs/minka.md, como Minga en libre."""
     text = _normalize(request)
     if not any(re.search(p, text) for p in _META_PHRASES):
         return None
-    agents = ", ".join(_short(n) for n in agent_names)
     return (
-        f"Soy {APP_NAME}: oriento cada pedido al agente adecuado y lo ejecuto sobre los repos "
-        f"configurados. Agentes: {agents}. Comandos: /status, /clear, salir; "
-        f"`{APP_NAME} stats` muestra tokens y costo; `--agent` fuerza un agente; "
-        f"`--quiet` silencia la línea de métricas."
+        f"Soy {APP_NAME}: respondo sobre tu código con citas archivo:línea comprobadas contra los repos del proyecto. "
+        "Tengo dos modos: guiado (por defecto; un router elige el agente que atiende cada pedido) y libre "
+        "(conversación directa con Minga, que solo lee y busca). En el REPL se cambia con /modo libre o /modo guiado. "
+        f"Para ver qué puedes hacer en este proyecto usa /ayuda; la guía completa está en docs/{APP_NAME}.md."
     )
 
 
