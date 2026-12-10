@@ -9,7 +9,8 @@
         "router": "small_talk",
         "llm_called": false,
         "reply_contains": [
-          "Agentes disponibles"
+          "Agentes disponibles: architecture, development, pr_review, debug, report.",
+          "usa /ayuda"
         ],
         "line_contains": [
           "→ sin agente (saludo)"

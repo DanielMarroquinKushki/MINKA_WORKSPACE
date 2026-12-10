@@ -73,6 +73,23 @@ Backend y perfil AWS se configuran en `<DATA_DIR>/config_local.py` o en
     las tres solo en render. Una respuesta sin agente y a costo cero ya no imprime la línea `$0.00`
     (`main._print_footer`). No hay cifra de "contexto reutilizado" por bloques: el SDK no la desglosa. Tests:
     `tests/test_presentacion_083.py`.
+  - **0.8.4 (autodescripción)**: `docs/minka.md` es la guía de uso de la herramienta (qué es, los dos modos, topes
+    blandos, comandos del REPL, persona, memoria, seguridad); vive solo en `docs/`, fuera del knowledge de los
+    proyectos, y `uv tool install` no la incluye. Debe decir "(versión X.Y.Z)" con la versión de `pyproject.toml` y
+    la primera entrada del `CHANGELOG.md` debe ser esa versión: se actualizan en cada versión. El prompt de Minga
+    (`core/prompts/minga_prompt.py`) suma una viñeta: ante "¿qué es minka?" remite a `/ayuda` y a `docs/minka.md`
+    sin inventar; por eso `minga_hash` pasó de 1326b8d6cd35 a 3fe7f95c1761 (el `prompt_hash` del guiado no se
+    movió). Tests: `tests/test_autodescripcion_084.py`.
+  - **0.8.5 (respuesta meta)**: `router.meta_reply` ("¿qué eres?" y demás `_META_PHRASES`, modo guiado, sin agente,
+    $0.00) dice qué es minka, los dos modos y `/modo`, y remite a `/ayuda` y luego a `docs/minka.md`. Ya no lista
+    agentes, flags ni otros comandos (`agent_names` se conserva solo por la firma). Mismo texto en todos los modos
+    de salida. Solo cambió el texto: frases, enrutamiento y huellas intactos. Tests: `tests/test_meta_085.py`.
+  - **0.8.6 (saludo)**: `router.small_talk_reply` (ruta `small_talk`, sin agente, $0.00) lista solo los agentes
+    alcanzables y cierra con "Para ver qué puedes hacer en este proyecto usa /ayuda.". `meta` solo aparece con
+    `META_AGENT_ENABLED = True` (sin el flag `MetaAgent.__init__` lanza `NotImplementedError`); `AGENT_NAMES` no
+    cambia porque también es el registro de `_get_agent`. Mismo texto en todos los modos de salida. Solo cambió el
+    texto: patrones, enrutamiento y huellas (aabeff39c4ee / a447c50efa60, Minga 3fe7f95c1761) intactos. Tests:
+    `tests/test_saludo_086.py`.
 - `minka stats [--day|--month] [--project] [--agent] [--source]`: tokens, cache, costo,
   rutas del router, cierres recortados, citas no encontradas y `prompt_hash` (línea base:
   sha256 de prompts + tools + MODELS; si aparece más de uno en el rango, las

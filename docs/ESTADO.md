@@ -62,7 +62,7 @@ siempre por confirmación humana (`core/orchestrator/approval_gate.py:1-4`).
 
 | Ruta | Qué significa | Costo |
 |---|---|---|
-| `small_talk` | saludo; responde con la lista de agentes (`router.py:356`) | $0 |
+| `small_talk` | saludo; responde con la lista de agentes alcanzables y remite a `/ayuda` (`router.py:356`) | $0 |
 | `state` | "¿en qué quedamos?" sin contexto vivo: estado de la sesión (`router.py:359`) | $0 |
 | `meta` | pregunta sobre la propia herramienta (`router.py:362`) | $0 |
 | `live_context` | "¿en qué quedamos?" con contexto vivo: lo responde el archivo del proyecto (`orchestrator.py:477`) | $0 |

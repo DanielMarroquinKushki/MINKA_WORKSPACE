@@ -438,10 +438,13 @@ def small_talk_reply(request: str, agent_names: tuple[str, ...]) -> str | None:
     patterns = getattr(config, "SMALL_TALK_PATTERNS", [])
     if not any(re.fullmatch(p, text) for p in patterns):
         return None
-    agents = ", ".join(_short(n) for n in agent_names)
+    # meta_agent solo se puede crear con META_AGENT_ENABLED (MetaAgent.__init__): sin el flag no se lista.
+    meta_on = getattr(config, "META_AGENT_ENABLED", False)
+    agents = ", ".join(_short(n) for n in agent_names if meta_on or n != "meta_agent")
     return (
         f"¡Hola! Soy {APP_NAME}. Pídeme una tarea concreta (analizar, revisar, "
-        f"depurar, documentar o desarrollar). Agentes disponibles: {agents}."
+        f"depurar, documentar o desarrollar). Agentes disponibles: {agents}. "
+        "Para ver qué puedes hacer en este proyecto usa /ayuda."
     )
 
 

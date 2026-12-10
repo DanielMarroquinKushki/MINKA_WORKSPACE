@@ -1,6 +1,32 @@
 # Cambios
 
-## 0.8.5 — respuesta fija de "¿qué eres?" al día
+## 0.8.6 — saludo sin agentes inalcanzables y con /ayuda
+
+Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 3fe7f95c1761. Solo el texto que devuelve
+`router.small_talk_reply`; los patrones que disparan la ruta (`SMALL_TALK_PATTERNS`, `SMALL_TALK_MAX_WORDS`), el
+enrutamiento, prompts de sistema, schemas, planner, verificador, topes, costos y agentes no cambian. No llama al
+modelo ($0.00). Los escenarios crudo, `--quiet`, `--json-out` y bridge, byte-idénticos a 0.8.5.
+
+- **Saludo** (modo guiado, ruta `small_talk`, sin agente): "¡Hola! Soy minka. Pídeme una tarea concreta (analizar,
+  revisar, depurar, documentar o desarrollar). Agentes disponibles: architecture, development, pr_review, debug,
+  report. Para ver qué puedes hacer en este proyecto usa /ayuda."
+- Ya no lista `meta` por defecto: `MetaAgent.__init__` lanza `NotImplementedError` con `META_AGENT_ENABLED = False`
+  (el valor por defecto), así que no es alcanzable. El filtro es condicional al flag: con `META_AGENT_ENABLED = True`
+  el saludo lo vuelve a listar. `AGENT_NAMES` (registro de `_get_agent` y entrada del router) y la firma de
+  `small_talk_reply` no cambian. Los otros cinco se crean sin gate.
+- Cierra remitiendo a `/ayuda`, igual que la respuesta meta (0.8.5) y Minga (0.8.4). El texto es el mismo en todos
+  los modos de salida: un saludo en crudo o por el bridge devuelve la respuesta nueva. Ningún script del workspace
+  (`bridge.py`, `k`) comparaba el texto anterior.
+- Caso golden del router (`core/evals/routing_cases.json`, `saludo`): `reply_contains` exigía solo "Agentes
+  disponibles"; ahora exige la lista exacta de cinco agentes y "usa /ayuda". Ruta, agentes y llamada al planner se
+  comprueban igual.
+- `docs/minka.md` pasa a "versión 0.8.6" y la fila `small_talk` de `docs/ESTADO.md` describe el texto nuevo.
+- Tests (`tests/test_saludo_086.py`, sin modelo): "hola" y variantes devuelven el texto exacto por la ruta
+  `small_talk`, sin agente, sin llamada al cliente y a costo cero; no menciona "meta" y el único comando que nombra
+  (`/ayuda`) lo atiende el REPL; los cinco agentes listados se crean y `meta` no; con el flag activo `meta` vuelve;
+  enrutamiento y huellas intactos; modos crudos byte-idénticos a 0.8.5.
+
+## 0.8.5 — respuesta fija de "¿qué eres?" al día (sin etiqueta propia: se publica dentro de 0.8.6)
 
 Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 3fe7f95c1761. Solo el texto que devuelve
 `router.meta_reply`; las frases que disparan la ruta (`_META_PHRASES`), el enrutamiento, prompts de sistema, schemas,
