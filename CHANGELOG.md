@@ -1,5 +1,35 @@
 # Cambios
 
+## 0.8.7 — el índice RAG guarda la ruta real del repo (symlinks resueltos)
+
+Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 3fe7f95c1761. Solo
+`core/tools/rag/indexer.py` (`index_repos`); nada de prompts, schemas de tools (el de `semantic_search` no cambia),
+router, planner, verificador, topes, costos ni agentes. No llama al modelo ($0.00). Los escenarios crudo, `--quiet`,
+`--json-out` y bridge, byte-idénticos a 0.8.6.
+
+**Tras actualizar hay que correr `minka --index-repos` una vez.** El id de cada chunk es `alias:ruta:línea`: esa
+corrida crea los chunks con la ruta real y purga los de la ruta del symlink. Hasta entonces el índice sigue
+devolviendo las rutas viejas (que funcionan igual: apuntan a los mismos archivos).
+
+- **Causa**: con `REPOS_ROOT` apuntando a una carpeta de symlinks (`<workspace>/repos/<proyecto>/<repo>`),
+  `index_repos` guardaba la ruta tal como venía de `config.REPOS`, mientras que `read_file`, `grep_code`
+  (`registry._repo_roots`) y el verificador de citas (`citations.RepoIndex`) resuelven el symlink. `/buscar` y
+  `semantic_search` mostraban una ruta distinta a la del resto para el mismo archivo. No había dos copias ni
+  duplicados en el índice.
+- **Arreglo**: `index_repos` resuelve la raíz de cada repo con `os.path.realpath` (tras expandir `~`) antes de
+  recorrerla. La ruta del archivo, el metadato `file` y el id del chunk salen de esa raíz, así que llevan la ruta
+  canónica. Indexar por el symlink o por la ruta real da el mismo índice.
+- **Sin duplicado**: la corrida incremental ve las rutas viejas como archivos que ya no están en disco y las purga
+  (`_purge_missing`) en la misma pasada en que crea las nuevas; la primera corrida reescribe todos los archivos
+  (ningún `blob_sha` coincide por ruta) y la segunda ya no tiene nada que hacer.
+- **No incluido**: llave por proyecto en el índice (sigue siendo una sola colección `codebase` filtrable por alias
+  de repo) y `index_knowledge`, que no cambia.
+- `docs/minka.md` pasa a "versión 0.8.7".
+- Tests (`tests/test_indexer_087.py`, colección falsa en memoria, sin modelo): una raíz que es symlink se indexa
+  con la ruta real; el id usa la ruta resuelta; la ruta indexada cae bajo la raíz que resuelven las tools; un
+  índice viejo con rutas del symlink se purga sin duplicar y la segunda corrida no reescribe nada; symlink y ruta
+  real dan el mismo índice; schema de `semantic_search` y huellas intactos; modos crudos byte-idénticos a 0.8.6.
+
 ## 0.8.6 — saludo sin agentes inalcanzables y con /ayuda
 
 Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 3fe7f95c1761. Solo el texto que devuelve

@@ -21,6 +21,7 @@ que el arranque del agente no dependa de tener chromadb instalado.
 """
 
 import hashlib
+import os
 import re
 import shutil
 import subprocess
@@ -301,7 +302,9 @@ def index_repos(config, only_changed: bool = True, allow_download: bool = False)
     stats = {"files": 0, "chunks": 0, "skipped": 0, "purged": 0, "errors": 0, "repos": {}}
 
     for repo_name, repo_path in config.REPOS.items():
-        repo_root = Path(repo_path)
+        # Ruta real (sigue symlinks): archivo, metadato `file` e id quedan con la misma ruta canónica que
+        # muestran read_file, grep_code y el verificador de citas.
+        repo_root = Path(os.path.realpath(Path(repo_path).expanduser()))
         if not repo_root.exists():
             stats["errors"] += 1
             stats["repos"][repo_name] = "ERROR: ruta no existe"
