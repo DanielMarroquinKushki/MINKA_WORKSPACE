@@ -1,6 +1,6 @@
 # Estado de minka — qué es, cómo funciona y qué se ha comprobado
 
-Fecha: 2026-11-30 · versión del paquete 0.2.15 (última etiqueta publicada `v0.2.14`) · suite: ver `uv run pytest -q`.
+Fecha: 2026-12-15 · versión del paquete 0.8.8 (última etiqueta publicada `v0.8.7`) · suite: ver `uv run pytest -q`.
 Todo lo afirmado aquí se verifica en el código (`archivo:línea`), en los tests o en los informes de
 medición (`escaner_final.md`, `escaner_cierre.md`, `escaner_separacion.md`). Lo que no se pudo
 comprobar está marcado **no verificado**. Los ejemplos usan un "proyecto de ejemplo" con repos

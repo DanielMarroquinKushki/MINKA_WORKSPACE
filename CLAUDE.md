@@ -90,6 +90,18 @@ Backend y perfil AWS se configuran en `<DATA_DIR>/config_local.py` o en
     cambia porque también es el registro de `_get_agent`. Mismo texto en todos los modos de salida. Solo cambió el
     texto: patrones, enrutamiento y huellas (aabeff39c4ee / a447c50efa60, Minga 3fe7f95c1761) intactos. Tests:
     `tests/test_saludo_086.py`.
+  - **0.8.7 (ruta real en el índice RAG)**: `indexer.index_repos` resuelve la raíz de cada repo con
+    `os.path.realpath` antes de recorrerla; la ruta del archivo, el metadato `file` y el id `alias:ruta:línea`
+    llevan la ruta canónica, la misma que resuelven `read_file`, `grep_code` (`registry._repo_roots`) y el
+    verificador (`citations.RepoIndex`). Con `REPOS_ROOT` sobre una carpeta de symlinks, `/buscar` y
+    `semantic_search` mostraban la ruta del symlink. Tras actualizar hay que correr `minka --index-repos` una vez:
+    crea los chunks con la ruta real y purga los viejos, sin duplicar. Sigue siendo una sola colección `codebase`
+    filtrable por alias de repo (sin llave por proyecto); `index_knowledge` y el schema de `semantic_search` no
+    cambian. Huellas intactas. Tests: `tests/test_indexer_087.py`.
+  - **0.8.8 (limpieza documental)**: solo documentación y número de versión. Quita del encabezado de 0.8.5 en
+    `CHANGELOG.md` la anotación "sin etiqueta propia" (la etiqueta `v0.8.5` existe), pone al día la cabecera de
+    `docs/ESTADO.md` y la versión de `docs/minka.md`, y suma estas notas. Sin cambios de código; huellas
+    (aabeff39c4ee / a447c50efa60, Minga 3fe7f95c1761) y modos crudos como en 0.8.7.
 - `minka stats [--day|--month] [--project] [--agent] [--source]`: tokens, cache, costo,
   rutas del router, cierres recortados, citas no encontradas y `prompt_hash` (línea base:
   sha256 de prompts + tools + MODELS; si aparece más de uno en el rango, las

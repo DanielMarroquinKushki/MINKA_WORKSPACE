@@ -1,5 +1,22 @@
 # Cambios
 
+## 0.8.8 — limpieza documental
+
+No mueve huellas: `prompt_hash` del motor a447c50efa60, del workspace aabeff39c4ee y `minga_hash` 3fe7f95c1761 quedan
+como en 0.8.7. Los escenarios crudo, `--quiet`, `--json-out` y bridge, byte-idénticos a 0.8.7. Solo documentación y
+el número de versión: nada de código, prompts, tools, schemas, modelos, router, planner, verificador, topes, costos
+ni agentes. No llama al modelo ($0.00).
+
+- **`CHANGELOG.md`**: el encabezado de 0.8.5 llevaba "(sin etiqueta propia: se publica dentro de 0.8.6)". Era falso:
+  la etiqueta `v0.8.5` existe (commit `064b7ec`). Se quita y el encabezado vuelve a ser el que se publicó.
+- **`docs/ESTADO.md`**: la cabecera decía 2026-11-30, versión 0.2.15 y última etiqueta `v0.2.14`; pasa a la fecha y
+  versión vigentes, con `v0.8.7` como última etiqueta publicada. Las secciones de análisis y los pendientes no se
+  tocan: las menciones "desde 0.2.x" que quedan son históricas, no la versión vigente.
+- **`docs/minka.md`**: nombra la versión 0.8.8. El contenido explicativo no cambia.
+- **`CLAUDE.md`**: notas de 0.8.7 (ruta real en el índice RAG) y 0.8.8, a continuación de la de 0.8.6.
+- Tests: ninguno nuevo y ninguno ajustado; la versión se comprueba sin literal contra `pyproject.toml`
+  (`tests/test_autodescripcion_084.py`).
+
 ## 0.8.7 — el índice RAG guarda la ruta real del repo (symlinks resueltos)
 
 Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 3fe7f95c1761. Solo
@@ -56,7 +73,7 @@ modelo ($0.00). Los escenarios crudo, `--quiet`, `--json-out` y bridge, byte-id�
   (`/ayuda`) lo atiende el REPL; los cinco agentes listados se crean y `meta` no; con el flag activo `meta` vuelve;
   enrutamiento y huellas intactos; modos crudos byte-idénticos a 0.8.5.
 
-## 0.8.5 — respuesta fija de "¿qué eres?" al día (sin etiqueta propia: se publica dentro de 0.8.6)
+## 0.8.5 — respuesta fija de "¿qué eres?" al día
 
 Huellas sin cambio: `prompt_hash` aabeff39c4ee / a447c50efa60 y `minga_hash` 3fe7f95c1761. Solo el texto que devuelve
 `router.meta_reply`; las frases que disparan la ruta (`_META_PHRASES`), el enrutamiento, prompts de sistema, schemas,
