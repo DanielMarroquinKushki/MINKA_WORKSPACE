@@ -1,5 +1,39 @@
 # Cambios
 
+## 0.8.9 — knowledge: aviso de fuente desactualizada y documentación de node al día
+
+Huellas sin cambio: `prompt_hash` del motor a447c50efa60, del workspace aabeff39c4ee y `minga_hash` 3fe7f95c1761.
+`knowledge check` e `init` no entran en las huellas (`prompt_hash` cubre prompts, schemas de tools y `MODELS`) ni en
+el contrato byte-idéntico de los modos crudos (un pedido en crudo, `--quiet`, `--json-out` y bridge): huellas y
+crudos quedan intactos, byte-idénticos a 0.8.8. Nada de prompts, tools, schemas, modelos, router, planner,
+verificador, topes, costos ni agentes. No llama al modelo ($0.00).
+
+- **Aviso `fuente_desactualizada` en `minka knowledge check`**: un documento puede tener todas sus citas válidas y
+  estar viejo porque el código avanzó desde que se extrajo. Tras el reporte de citas, el check añade un bloque
+  "Fuentes desactualizadas" con una línea por documento de `knowledge/extracted/_sources.json` cuyas fuentes
+  cambiaron: fecha de extracción, total de archivos cambiados y, por repo, `repo@commit: N` con el commit de
+  extracción. No lista los archivos; el detalle sigue en `python -m minka.core.tools.analysis.freshness --project P`.
+- **Es un aviso, no un fallo**: los códigos de salida no cambian (1 solo con citas rotas, 0 con solo avisos, 2 sin
+  proyecto o sin repos).
+- **Sin manifiesto, o sin fuentes cambiadas, la salida es byte a byte la de antes.** Si el commit de origen no está
+  en el checkout local, el documento queda "sin comparar" y no falla: se cuenta en una línea al final del bloque
+  solo cuando el bloque ya aparece por otro documento. Un `_sources.json` ilegible se dice en una línea.
+- **Dónde**: `freshness.source_notice` (nueva) reutiliza `check_freshness`, que no cambia y ya estaba probada pero
+  sin uso desde el CLI; la llama solo `knowledge_check` en `main.py`. No está en la verificación de citas
+  compartida ni en `knowledge init --apply`, que acaba de escribir el manifiesto. Mismo timeout de git (15 s) y un
+  `git diff` por documento y repo declarado, como antes.
+- **Documentación de node corregida** (sin cambios de comportamiento): `docs/ESTADO.md` §7 y §11 y el docstring de
+  `core/knowledge/extractor.py` decían que node no estaba soportado o seguía pendiente en `knowledge init`. Lo está
+  desde 0.2.11: `package.json` (name, dependencies, workspaces) e imports relativos de `.ts`, `.js`, `.tsx` y
+  `.jsx`. No incluido, y así queda escrito: alias de `tsconfig paths`, `.mjs`/`.cjs` y el `package.json` de cada
+  workspace. `stacks.py` y la lógica del extractor no se tocan.
+- `docs/ESTADO.md` (cabecera y los dos pendientes resueltos), `CLAUDE.md` y `docs/minka.md` al día con 0.8.9.
+- Tests (`tests/test_knowledge_check_089.py`, repo git temporal, sin modelo): manifiesto al día sin aviso; fuente
+  cambiada con aviso y exit 0; con citas rotas el aviso sale y el exit sigue en 1; sin manifiesto, salida idéntica
+  a la del reporte de citas; commit ausente sin fallar; el bloque no lista archivos; `init --apply` no llama al
+  aviso; huellas intactas. Los modos crudos los siguen cubriendo los tests de escenarios existentes. Ningún test
+  existente cambió.
+
 ## 0.8.8 — limpieza documental
 
 No mueve huellas: `prompt_hash` del motor a447c50efa60, del workspace aabeff39c4ee y `minga_hash` 3fe7f95c1761 quedan

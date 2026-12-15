@@ -2,7 +2,8 @@
 
 Por cada repo de config.REPOS y según el STACK del proyecto (python | go | node):
   árbol a profundidad 3 con conteo por extensión · módulos (carpetas con código) y sus imports
-  internos (python: ast; go: imports del módulo declarado en go.mod) · README y manifiesto ·
+  internos (python: ast; go: imports del módulo declarado en go.mod; node: imports relativos de los
+  .ts/.js/.tsx/.jsx y name, dependencies y workspaces del package.json) · README y manifiesto ·
   `git log -n 20`. Cada afirmación lleva `alias/ruta:línea` verificada con RepoIndex; si no se
   puede verificar, queda marcada [verificar]. Solo hechos citables: nada de estados ni juicios.
 
@@ -10,7 +11,8 @@ Seguridad, ANTES de escribir nada: archivos y carpetas sensibles nunca se leen
 (EXCLUDED_NAMES / EXCLUDED_DIRS, binarios, > MAX_FILE_BYTES) y todo lo leído pasa por un
 escaneo de patrones de secretos que aborta listando `ruta:línea (patrón)`, nunca el valor.
 
-$0: sin modelo. Node no está soportado todavía (UnsupportedStack).
+$0: sin modelo. Otro STACK lanza UnsupportedStack. En node no se incluye: alias de `tsconfig paths`, extensiones
+.mjs/.cjs, `import()` dinámico ni el package.json de cada workspace (solo el de la raíz).
 """
 
 from __future__ import annotations

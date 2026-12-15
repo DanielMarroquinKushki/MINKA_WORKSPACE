@@ -1,6 +1,6 @@
 # Estado de minka — qué es, cómo funciona y qué se ha comprobado
 
-Fecha: 2026-12-15 · versión del paquete 0.8.8 (última etiqueta publicada `v0.8.7`) · suite: ver `uv run pytest -q`.
+Fecha: 2026-12-15 · versión del paquete 0.8.9 (última etiqueta publicada `v0.8.8`) · suite: ver `uv run pytest -q`.
 Todo lo afirmado aquí se verifica en el código (`archivo:línea`), en los tests o en los informes de
 medición (`escaner_final.md`, `escaner_cierre.md`, `escaner_separacion.md`). Lo que no se pudo
 comprobar está marcado **no verificado**. Los ejemplos usan un "proyecto de ejemplo" con repos
@@ -301,10 +301,13 @@ respuesta dice "no existe", "no hay" o `[NO ENCONTRADO` y un repo no está en su
   símbolo cerca de la cita y antigüedad se probaron sin red y se midieron sobre vistas previas de 500
   caracteres ya anotadas. La foto de ramas añade ~430 ms por corrida con 4 repos (una máquina).
 - Knowledge que puede quedar viejo con citas válidas: `knowledge check` distingue inexistente,
-  ambigua, símbolo movido y símbolo ausente, pero el aviso por commit de origen
-  (`fuente_desactualizada`, `docs/diseño-ciclo5-knowledge-init.md` §5) no está en el CLI.
+  ambigua, símbolo movido y símbolo ausente y, desde 0.8.9, avisa por commit de origen
+  (`fuente_desactualizada`, `docs/diseño-ciclo5-knowledge-init.md` §5): una línea por documento de
+  `_sources.json` cuyas fuentes cambiaron, sin tocar el código de salida. Sin manifiesto no hay aviso.
 - `knowledge init`: hace árbol, módulos, imports internos, README, manifiesto y git log con citas
-  verificadas, excluye secretos y aborta si los detecta (`extractor.py:36-52`). No hace: node, resumen
+  verificadas, excluye secretos y aborta si los detecta (`extractor.py:36-52`), para python, go y node
+  (node desde 0.2.11: `package.json` e imports relativos de `.ts`/`.js`/`.tsx`/`.jsx`). En node no se
+  incluye: alias de `tsconfig paths`, `.mjs`/`.cjs` ni el `package.json` de cada workspace. No hace: resumen
   con modelo (`--with-model` no existe), estados ni riesgos.
 
 **(b) Observadas en uso real**
@@ -456,7 +459,8 @@ Tarifa de lista de Anthropic sobre tokens medidos (`core/pricing.py`); no es la 
   `RUN_TESTS_AFTER_CHANGE` y `GO_TEST_TIMEOUT*` fuera del config (ningún código los leía).
 - Pendiente: decidir sobre `report_agent`, `test_runner` y `SessionMemory` con los 5 casos tipo
   reporte del set de oro (medición antes/después con tope).
-- `fuente_desactualizada` en `knowledge check` y soporte node en `knowledge init` (diseño ciclo 5).
+- Resueltos: `fuente_desactualizada` en `knowledge check` (0.8.9, como aviso) y soporte node en `knowledge init`
+  (0.2.11; fuera del alcance: alias de `tsconfig paths`, `.mjs`/`.cjs`, `package.json` por workspace).
 - Formato de ruff pendiente en 62 archivos (`ruff format --check`).
 - Hechos en el lote 6 (0.2.2): suite hermética, `--version`, resultado parcial ante fallos de
   red/timeout/throttling/credenciales, CI en GitHub Actions (no ejecutado aún: cuota de Actions en

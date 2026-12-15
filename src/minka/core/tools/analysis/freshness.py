@@ -28,6 +28,8 @@ en estado "unknown" con la razón, nunca se lanza.
 
 Uso (CLI, desde dev-agent/):
     python -m minka.core.tools.analysis.freshness --project <proyecto> [--json]
+
+`minka knowledge check` muestra el resumen compacto (`source_notice`) como aviso, sin cambiar su código de salida.
 """
 
 from __future__ import annotations
@@ -186,6 +188,43 @@ def format_report(results: list[DocFreshness], max_files: int = 8) -> str:
             )
         for note in r.notes:
             lines.append(f"    · {note}")
+    return "\n".join(lines)
+
+
+NOTICE_LABEL = "fuente_desactualizada"
+
+
+def source_notice(config, project: str) -> str:
+    """Bloque de aviso de `minka knowledge check`: una línea por documento cuyas fuentes cambiaron desde que se
+    extrajo (fecha, total de archivos y, por repo, el commit de extracción y su conteo; nunca la lista de archivos).
+    "" sin manifiesto o si ninguna fuente cambió: la salida del check queda como sin este aviso. Nunca lanza: un
+    manifiesto ilegible se dice en una línea y un commit que no está en el checkout queda "sin comparar"."""
+    path = manifest_path(config, project)
+    try:
+        docs = load_manifest(path)
+        results = check_freshness(config, project, path) if docs else []
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        return f"\nFuentes ({NOTICE_LABEL}): no se pudo leer {path.name} ({type(exc).__name__}); aviso omitido."
+    stale = [r for r in results if r.status == STATUS_STALE]
+    if not stale:
+        return ""
+    lines = [
+        "",
+        f"Fuentes desactualizadas ({NOTICE_LABEL}; aviso, no afecta el resultado): "
+        f"{len(stale)} de {len(results)} documentos",
+    ]
+    for r in stale:
+        sources = docs.get(r.doc, {}).get("sources", {})
+        per_repo = ", ".join(
+            f"{repo}@{sources.get(repo, {}).get('commit', '?')}: {len(files)}" for repo, files in r.changed.items()
+        )
+        line = f"  {r.doc} · extraído {r.extracted_at} · {r.changed_count} archivo(s) cambiado(s) · {per_repo}"
+        if r.notes:
+            line += f" · sin comparar: {len(r.notes)} repo(s)"
+        lines.append(line)
+    unknown = sum(1 for r in results if r.status == STATUS_UNKNOWN)
+    if unknown:
+        lines.append(f"  … y {unknown} documento(s) sin comparar (commit de origen ausente o repo sin ruta)")
     return "\n".join(lines)
 
 

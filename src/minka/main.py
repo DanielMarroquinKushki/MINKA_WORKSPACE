@@ -2301,7 +2301,7 @@ def knowledge_check(
         None, "--project", help="Proyecto a revisar (default: el activo / DEFAULT_PROJECT)."
     ),
 ):
-    from minka.core.tools.analysis import citations
+    from minka.core.tools.analysis import citations, freshness
 
     _activate_project(project, quiet=True, required=False)
     active = getattr(config, "ACTIVE_PROJECT", None)
@@ -2314,6 +2314,10 @@ def knowledge_check(
         raise typer.Exit(code=2)
     results = citations.check_project(config, active)
     console.print(citations.format_report(results), markup=False, soft_wrap=True)
+    # Aviso de fuentes cambiadas desde la extracción (solo aquí, no en `init --apply`): no toca el exit code.
+    notice = freshness.source_notice(config, active)
+    if notice:
+        console.print(notice, markup=False, soft_wrap=True)
     if citations.broken(results):
         raise typer.Exit(code=1)
 

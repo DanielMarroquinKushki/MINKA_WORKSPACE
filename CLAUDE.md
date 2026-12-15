@@ -102,6 +102,16 @@ Backend y perfil AWS se configuran en `<DATA_DIR>/config_local.py` o en
     `CHANGELOG.md` la anotación "sin etiqueta propia" (la etiqueta `v0.8.5` existe), pone al día la cabecera de
     `docs/ESTADO.md` y la versión de `docs/minka.md`, y suma estas notas. Sin cambios de código; huellas
     (aabeff39c4ee / a447c50efa60, Minga 3fe7f95c1761) y modos crudos como en 0.8.7.
+  - **0.8.9 (knowledge: aviso `fuente_desactualizada`)**: `minka knowledge check` añade, tras el reporte de citas,
+    un bloque "Fuentes desactualizadas" con una línea por documento de `knowledge/extracted/_sources.json` cuyas
+    fuentes cambiaron desde la extracción: fecha, total de archivos y `repo@commit: N` por repo, sin listar
+    archivos (`freshness.source_notice`, que reutiliza `check_freshness`). Es un aviso: los códigos de salida no
+    cambian (1 solo con citas rotas). Sin manifiesto, o sin fuentes cambiadas, la salida es la de antes byte a
+    byte; un commit de origen ausente queda "sin comparar" y no falla. Solo en `knowledge check`: `knowledge init
+    --apply` no avisa. El detalle por archivo sigue en `python -m minka.core.tools.analysis.freshness`. Además se
+    corrige la documentación que daba node por no soportado en `knowledge init` (lo está desde 0.2.11).
+    `knowledge check`/`init` no entran en las huellas ni en los modos crudos. Tests:
+    `tests/test_knowledge_check_089.py`.
 - `minka stats [--day|--month] [--project] [--agent] [--source]`: tokens, cache, costo,
   rutas del router, cierres recortados, citas no encontradas y `prompt_hash` (línea base:
   sha256 de prompts + tools + MODELS; si aparece más de uno en el rango, las
@@ -134,6 +144,8 @@ Backend y perfil AWS se configuran en `<DATA_DIR>/config_local.py` o en
   de REPOS en un worktree temporal (ver 0.2.15); sin red y sin `go test`.
 - `minka knowledge check --project P`: verifica las citas `archivo:línea` de
   `knowledge/extracted/` y del catálogo de riesgos contra REPOS (exit 1 si hay rotas).
+  Desde 0.8.9 avisa además de los documentos de `_sources.json` cuyas fuentes cambiaron desde la extracción
+  (`fuente_desactualizada`; no cambia el exit).
 - `minka evals routing --runs N`: mide el planner (cuesta tokens) con los casos `eval=info` del
   paquete más, si existe, `projects/<p>/evals/routing_cases.json`. `--from-feedback` (sin LLM)
   convierte `evals/routing_feedback.jsonl` (lo que marcaste con `/mal`) en
