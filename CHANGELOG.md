@@ -1,5 +1,57 @@
 # Cambios
 
+## 0.9.0 — onboarding: opciones visibles, validación al teclear y stack sin go en silencio
+
+Huellas sin cambio: `prompt_hash` del motor a447c50efa60, del workspace aabeff39c4ee y `minga_hash` 3fe7f95c1761.
+Los modos crudos (un pedido en crudo, `--quiet`, `--json-out` y bridge) quedan byte-idénticos a 0.8.9. Solo cambia la
+experiencia interactiva del alta (`minka --new-project`, `minka init`, `knowledge init --apply`) y un chequeo de
+`minka doctor`. Nada de prompts de agentes, schemas de tools, `MODELS`, router, planner, verificador, topes ni
+costos. No llama al modelo ($0.00).
+
+**Opciones invisibles y corrimiento de prompts**
+
+- **Las opciones de los prompts se ven.** Rich tomaba `[go/python/node]`, `[s/N]` y `[bedrock/anthropic]` por
+  etiquetas de estilo y no las mostraba: el prompt salía como `STACK  (Enter = go):`. Ahora se escapan
+  (`main._opts`) en STACK, PCI, RAG, la confirmación nueva, el backend de `minka init` y `knowledge init --apply`.
+  El texto es el mismo que estaba escrito.
+- **El nombre se valida al teclearlo** (`project_scaffold.validate_project_name`, la regla que ya aplicaba
+  `create_project`): uno que no es kebab-case, o uno tecleado que ya existe, se vuelve a pedir en vez de fallar al
+  final con todo lo ingresado perdido. Un nombre inválido pasado como argumento también se repregunta en modo
+  interactivo.
+- **El alias se valida**: no puede ser una ruta, llevar espacios ni repetirse (antes una ruta pegada en `alias:`
+  quedaba como alias y un alias repetido pisaba al anterior). Se acepta `alias=ruta` en una línea.
+- **Cada repo guardado se confirma** con `✓ alias → ruta` y el prompt siguiente pasa a
+  `otro alias (Enter para terminar):`.
+- **STACK, PCI y RAG repreguntan** ante un valor no reconocido. Antes un STACK desconocido abortaba con exit 2,
+  cualquier texto en PCI contaba como "no" y cualquier texto en RAG como "sí".
+- **Resumen y confirmación antes de crear** (nombre, repos, STACK, PCI, RAG): "n" cancela con exit 1 y no crea
+  nada. Solo aparece si hubo al menos una pregunta.
+- **Con `--yes`, o con todo por flags, no hay preguntas ni confirmación**: mismos resultados y códigos de salida.
+
+**Stack que caía a go en silencio**
+
+- **Detección en todos los repos** (`project_scaffold.survey_stacks`), no solo en el primero. `detect_stack` no
+  cambia.
+- **Interactivo**: Enter acepta el stack detectado solo si los repos con marcador coinciden. Sin marcador, o con
+  stacks distintos, hay que elegirlo: Enter ya no significa go.
+- **Avisos**: si el STACK elegido (o pasado con `--stack`) difiere de lo detectado en algún repo, y si un repo trae
+  `pom.xml`, `build.gradle`, `build.gradle.kts` o `Cargo.toml`, que no tienen perfil.
+- **Con `--yes` y sin marcador se mantiene go**, ahora con un aviso visible; no falla con exit 2.
+- **Cambio de resultado con `--yes`**: si el primer repo no tiene marcador pero otro sí, ahora se usa ese stack
+  detectado, con aviso, en vez de caer a go en silencio. Es el único caso en que `--yes` da un STACK distinto al de
+  0.8.9; con marcador en el primer repo el resultado es el de siempre.
+- **`minka doctor` suma "STACK vs repos"**, no crítico: compara el STACK del proyecto con los marcadores de los
+  repos cuya ruta existe. Solo alias y nombres de marcador, sin rutas.
+
+- Límites: los marcadores se buscan solo en la raíz de cada repo; `minka init` sigue pidiendo REPOS y el mensaje
+  final sigue mandando a completar `config.py` (no entran en este cambio).
+- Tests (`tests/test_new_project.py`, `tests/test_stacks.py`, sin modelo): opciones visibles; nombre, alias, STACK,
+  PCI y RAG repreguntados; `alias=ruta`; resumen y cancelación; todo por flags sin preguntas; `--yes` sin marcador
+  con aviso; marcador de otro repo; aviso por diferencia y por marcador sin perfil; chequeo del doctor. Los cuatro
+  guiones de entrada interactivos que ya existían suman la respuesta a la confirmación nueva; sus aserciones no
+  cambian.
+- `CLAUDE.md` y `docs/minka.md` al día con 0.9.0.
+
 ## 0.8.9 — knowledge: aviso de fuente desactualizada y documentación de node al día
 
 Huellas sin cambio: `prompt_hash` del motor a447c50efa60, del workspace aabeff39c4ee y `minga_hash` 3fe7f95c1761.

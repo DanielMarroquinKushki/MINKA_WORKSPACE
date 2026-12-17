@@ -258,3 +258,68 @@ def test_aceptacion_repo_go_sigue_igual(tmp_path, monkeypatch):
     assert {d["metadatas"].get("type") for d in client.collection.docs.values()} == {"func", "interface"}
     tools = [t["name"] for t in ToolRegistry.get_tools_for_agent("architecture_agent")]
     assert set(stacks.GO_ONLY_TOOLS) <= set(tools)
+
+
+# --- 0.9.0: chequeo "STACK vs repos" del doctor (aviso, nunca bloquea) ---
+
+
+def _stack_cfg(tmp_path, markers: dict[str, tuple[str, ...]], **over):
+    repos = {}
+    for alias, files in markers.items():
+        repo = tmp_path / "repos" / alias
+        repo.mkdir(parents=True)
+        for name in files:
+            (repo / name).write_text("x\n", encoding="utf-8")
+        repos[alias] = str(repo)
+    return SimpleNamespace(REPOS=repos, **over)
+
+
+def _stack_check(cfg):
+    from minka.core import doctor
+
+    return doctor._stack_check(cfg, cfg.REPOS)
+
+
+def test_doctor_stack_coincide_o_sin_marcador_no_avisa(tmp_path):
+    check = _stack_check(_stack_cfg(tmp_path, {"app": ("pyproject.toml",), "docs": ()}, STACK="python"))
+    assert check.name == "STACK vs repos" and check.ok and not check.critical
+    assert check.detail == "python · coincide en 1/2 repo(s)"
+    sin = _stack_check(_stack_cfg(tmp_path / "b", {"docs": ()}))  # STACK ausente = go, sin nada que contradiga
+    assert sin.ok and sin.detail == "go · sin marcador reconocido en los repos"
+    viejo = _stack_check(_stack_cfg(tmp_path / "c", {"pos": ("go.mod",)}))  # esquema viejo: sin STACK declarado
+    assert viejo.ok and viejo.detail == "go · coincide en 1/1 repo(s)"
+
+
+def test_doctor_stack_distinto_avisa_sin_bloquear_ni_mostrar_rutas(tmp_path):
+    from minka.core import doctor
+
+    cfg = _stack_cfg(tmp_path, {"api": ("pom.xml",), "web": ("package.json",), "pos": ("go.mod",)}, STACK="go")
+    check = _stack_check(cfg)
+    assert not check.ok and not check.critical
+    assert check.detail == "STACK = go, pero web: node; api: pom.xml (sin perfil)"
+    assert str(tmp_path) not in check.detail and str(tmp_path) not in check.hint
+    assert "go | python | node" in check.hint
+    assert not doctor.has_critical_failure([check])
+    report = doctor.format_report([check])
+    assert "✗ STACK vs repos" in report and "(ninguno bloqueante)" in report
+
+
+def test_doctor_incluye_stack_vs_repos_solo_con_repos_existentes(tmp_path):
+    from minka.core import doctor
+
+    data = tmp_path / "data"
+    (data / "projects" / "demo").mkdir(parents=True)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "package.json").write_text("{}\n", encoding="utf-8")
+    base = dict(DATA_DIR=data, PROJECTS_DIR=data / "projects", ACTIVE_CONTEXT_DIR=None, ACTIVE_PROJECT="demo",
+                USE_BEDROCK=False, RAG_ENABLED=False)
+    by = {c.name: c for c in doctor.run_checks(SimpleNamespace(**base, REPOS={"web": str(repo)}, STACK="go"))}
+    assert not by["STACK vs repos"].ok and "web: node" in by["STACK vs repos"].detail
+    by = {c.name: c for c in doctor.run_checks(SimpleNamespace(**base, REPOS={"web": str(repo)}, STACK="node"))}
+    assert by["STACK vs repos"].ok
+    # Una ruta que no existe ya la reporta "Repos": no se mira su stack. Sin repos, no hay chequeo.
+    by = {c.name: c for c in doctor.run_checks(SimpleNamespace(**base, REPOS={"x": str(tmp_path / "no")}, STACK="go"))}
+    assert "STACK vs repos" not in by and not by["Repos"].ok
+    by = {c.name: c for c in doctor.run_checks(SimpleNamespace(**base, REPOS={}, STACK="go"))}
+    assert "STACK vs repos" not in by

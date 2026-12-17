@@ -1,6 +1,6 @@
 # minka — guía de uso
 
-Guía breve de la herramienta, escrita a partir del código y del `CHANGELOG.md` (versión 0.8.9). Es documentación de
+Guía breve de la herramienta, escrita a partir del código y del `CHANGELOG.md` (versión 0.9.0). Es documentación de
 minka, no de ningún proyecto: no forma parte del knowledge que minka carga o indexa. Para lo que pasa en tu proyecto
 ahora mismo, usa `/ayuda` dentro del REPL.
 
@@ -10,6 +10,19 @@ minka es un asistente de línea de comandos para trabajar sobre tu código: lee 
 responde con citas `archivo:línea` y comprueba esas citas contra los repos antes de mostrártelas. Se usa como REPL
 (`minka`) o con un pedido suelto (`minka "pedido"`). El proyecto activo sale de `--project`, del directorio actual o de
 `DEFAULT_PROJECT`.
+
+## Crear un proyecto
+
+`minka --new-project <nombre>` pregunta los repos, el STACK, si aplica PCI-DSS y si se activa la búsqueda semántica, y
+muestra las opciones de cada pregunta entre corchetes. Desde la 0.9.0 valida mientras escribes: un nombre que no es
+kebab-case o que ya existe se vuelve a pedir; un alias no puede ser una ruta, llevar espacios ni repetirse, y también
+se acepta `alias=ruta` en una línea; cada repo guardado se confirma con `✓ alias → ruta`. Una respuesta que no se
+reconoce se repregunta. Antes de crear nada sale un resumen y pide confirmación.
+
+El STACK se detecta en todos los repos. Enter lo acepta solo si los repos con marcador coinciden; sin marcador, o con
+stacks distintos, hay que elegirlo. minka avisa si lo elegido no coincide con lo detectado y si un repo trae `pom.xml`,
+`build.gradle`, `build.gradle.kts` o `Cargo.toml`, que no tienen perfil. Con `--yes` no hay preguntas: sin marcador
+se usa go, con un aviso. `minka doctor` añade el aviso "STACK vs repos", que no bloquea.
 
 ## Dos modos
 

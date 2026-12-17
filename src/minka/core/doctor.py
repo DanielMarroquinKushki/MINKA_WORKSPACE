@@ -70,6 +70,38 @@ def _module_available(name: str) -> bool:
         return False
 
 
+def _stack_check(cfg, repos: dict) -> Check | None:
+    """STACK del proyecto contra los marcadores de sus repos (go.mod, pyproject.toml, package.json…).
+    Aviso, nunca bloquea; solo alias y nombres de marcador, sin rutas. None si no hay repos que mirar."""
+    if not repos:
+        return None
+    from minka.core import stacks
+    from minka.core.project_scaffold import survey_stacks
+
+    declared = stacks.stack_name(cfg)
+    survey = survey_stacks({alias: str(path) for alias, path in repos.items()})
+    other = survey.mismatches(declared)
+    no_profile = survey.unsupported_only()
+    if other or no_profile:
+        parts = [f"{alias}: {s}" for alias, s in other.items()]
+        parts += [f"{alias}: {', '.join(marks)} (sin perfil)" for alias, marks in no_profile.items()]
+        detail = f"STACK = {declared}, pero " + "; ".join(parts)
+    else:
+        matching = sum(1 for s in survey.detected.values() if s == declared)
+        detail = (
+            f"{declared} · coincide en {matching}/{len(repos)} repo(s)"
+            if matching
+            else f"{declared} · sin marcador reconocido en los repos"
+        )
+    return Check(
+        "STACK vs repos",
+        not (other or no_profile),
+        detail,
+        "Revisa STACK en projects/<p>/config.py (go | python | node): decide qué archivos se leen e indexan.",
+        critical=False,
+    )
+
+
 def run_checks(cfg, *, sso_cache_dir: Path | None = None, now: datetime | None = None) -> list[Check]:
     checks: list[Check] = []
 
@@ -168,6 +200,10 @@ def run_checks(cfg, *, sso_cache_dir: Path | None = None, now: datetime | None =
                     critical=False,
                 )
             )
+
+        stack_check = _stack_check(cfg, {a: p for a, p in repos.items() if a not in missing})
+        if stack_check:
+            checks.append(stack_check)
 
     rag = bool(getattr(cfg, "RAG_ENABLED", False))
     chroma = _module_available("chromadb")

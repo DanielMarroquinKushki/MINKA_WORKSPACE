@@ -112,6 +112,24 @@ Backend y perfil AWS se configuran en `<DATA_DIR>/config_local.py` o en
     corrige la documentación que daba node por no soportado en `knowledge init` (lo está desde 0.2.11).
     `knowledge check`/`init` no entran en las huellas ni en los modos crudos. Tests:
     `tests/test_knowledge_check_089.py`.
+- **0.9.0 (onboarding del alta, `main._new_project_flow`)**: solo la experiencia interactiva de `minka --new-project`,
+  `minka init` y `knowledge init --apply`; huellas (aabeff39c4ee / a447c50efa60, Minga 3fe7f95c1761) y modos crudos
+  intactos.
+  - Las opciones entre corchetes de un prompt se escriben con `main._opts("s/N")` (escape de Rich): sin escape Rich
+    toma `[s/N]`, `[go/python/node]` o `[bedrock/anthropic]` por una etiqueta de estilo y no las muestra.
+  - El nombre se valida al teclearlo (`project_scaffold.validate_project_name`, la misma regla de `create_project`) y
+    se repregunta; el alias rechaza rutas, espacios y duplicados (`main._alias_error`), acepta `alias=ruta` y cada repo
+    guardado se confirma con `✓ alias → ruta`; PCI, RAG y STACK repreguntan ante un valor no reconocido
+    (`main._ask_yes_no`, `main._ask_stack`). Si hubo al menos una pregunta, antes de crear sale un resumen y pide
+    confirmación ("n" cancela con exit 1 sin crear nada). Con `--yes`, o con todo por flags, no pregunta ni confirma.
+  - STACK: `project_scaffold.survey_stacks` mira los marcadores de todos los repos (`detect_stack` no cambia).
+    Interactivo: Enter solo vale si los repos con marcador coinciden; sin marcador o con mezcla hay que elegir. Con
+    `--yes` manda el marcador del primer repo como siempre; si no tiene, el de otro repo (con aviso), y sin ninguno
+    go con un aviso visible, nunca exit 2. Avisos también si el STACK difiere de lo detectado o hay marcadores sin
+    perfil (`UNSUPPORTED_MARKERS`: `pom.xml`, `build.gradle`, `build.gradle.kts`, `Cargo.toml`).
+  - `minka doctor` suma el chequeo no crítico "STACK vs repos" (`doctor._stack_check`): solo alias y nombres de
+    marcador, sin rutas; aparece cuando hay repos cuya ruta existe.
+  - Tests: `tests/test_new_project.py`, `tests/test_stacks.py`.
 - `minka stats [--day|--month] [--project] [--agent] [--source]`: tokens, cache, costo,
   rutas del router, cierres recortados, citas no encontradas y `prompt_hash` (línea base:
   sha256 de prompts + tools + MODELS; si aparece más de uno en el rango, las

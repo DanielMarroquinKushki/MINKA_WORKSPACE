@@ -11,6 +11,7 @@ config.TEMPLATE_DIR — sin rutas hardcodeadas.
 
 import re
 import shutil
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from minka.config_loader import config
@@ -60,6 +61,15 @@ class InvalidProjectNameError(Exception):
 
 def _title(name: str) -> str:
     return name.replace("-", " ").title()
+
+
+def validate_project_name(name: str) -> str | None:
+    """Mensaje de error si el nombre no sirve para un proyecto; None si es válido."""
+    if not name or not _NAME_RE.match(name):
+        return f"Nombre inválido: '{name}'. Usa kebab-case (ej: mi-proyecto)."
+    if name == "_template":
+        return "'_template' es un nombre reservado."
+    return None
 
 
 # Plantillas de datos del usuario que viajan en el paquete → destino en DATA_DIR.
@@ -136,6 +146,54 @@ def detect_stack(repo_path: str | Path) -> str | None:
         if (root / marker).is_file():
             return stack
     return None
+
+
+# Marcadores de stacks sin perfil en core/stacks.py: se avisan, nunca se eligen.
+UNSUPPORTED_MARKERS = (
+    ("pom.xml", "Java/Maven"),
+    ("build.gradle", "Gradle"),
+    ("build.gradle.kts", "Gradle"),
+    ("Cargo.toml", "Rust"),
+)
+
+
+def unsupported_markers(repo_path: str | Path) -> list[str]:
+    """Marcadores de un stack no soportado presentes en la raíz del repo."""
+    root = Path(repo_path).expanduser()
+    return [marker for marker, _ in UNSUPPORTED_MARKERS if (root / marker).is_file()]
+
+
+@dataclass(frozen=True)
+class StackSurvey:
+    """Lo que dicen los marcadores de TODOS los repos, por alias y en el orden declarado."""
+
+    detected: dict[str, str | None] = field(default_factory=dict)
+    unsupported: dict[str, list[str]] = field(default_factory=dict)  # solo alias con alguno
+
+    @property
+    def stacks(self) -> list[str]:
+        """Stacks detectados, sin repetir, en orden de aparición."""
+        return list(dict.fromkeys(s for s in self.detected.values() if s))
+
+    @property
+    def single(self) -> str | None:
+        """El stack cuando todos los repos con marcador coinciden; None si no hay o hay mezcla."""
+        found = self.stacks
+        return found[0] if len(found) == 1 else None
+
+    def mismatches(self, stack: str) -> dict[str, str]:
+        """{alias: detectado} de los repos cuyo marcador dice otro stack."""
+        return {alias: s for alias, s in self.detected.items() if s and s != stack}
+
+    def unsupported_only(self) -> dict[str, list[str]]:
+        """Repos sin marcador soportado y con alguno no soportado."""
+        return {alias: marks for alias, marks in self.unsupported.items() if not self.detected.get(alias)}
+
+
+def survey_stacks(repos: dict[str, str]) -> StackSurvey:
+    detected = {alias: detect_stack(path) for alias, path in repos.items()}
+    unsupported = {alias: marks for alias, path in repos.items() if (marks := unsupported_markers(path))}
+    return StackSurvey(detected=detected, unsupported=unsupported)
 
 
 def plan_repos(repos: dict[str, str], repos_root: str | None) -> tuple[dict[str, str], str | None]:
@@ -233,12 +291,9 @@ def create_project(
     """
     if stack is not None and stack not in STACKS:
         raise InvalidProjectNameError(f"STACK inválido: '{stack}'. Opciones: {', '.join(STACKS)}.")
-    if not name or not _NAME_RE.match(name):
-        raise InvalidProjectNameError(
-            f"Nombre inválido: '{name}'. Usa kebab-case (ej: mi-proyecto)."
-        )
-    if name == "_template":
-        raise InvalidProjectNameError("'_template' es un nombre reservado.")
+    name_error = validate_project_name(name)
+    if name_error:
+        raise InvalidProjectNameError(name_error)
 
     projects_dir = Path(config.PROJECTS_DIR)
     template_dir = Path(config.TEMPLATE_DIR)

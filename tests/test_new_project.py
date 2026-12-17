@@ -162,6 +162,7 @@ def test_interactivo_pregunta_y_valida_rutas(world):
             "",  # STACK: Enter = detectado (python)
             "s",  # PCI sí
             "",  # RAG: Enter = sí
+            "",  # resumen: Enter = crear
         ]
     ) + "\n"
     result = _run(["--new-project", "inter"], input=entrada)
@@ -172,8 +173,8 @@ def test_interactivo_pregunta_y_valida_rutas(world):
 
 
 def test_interactivo_go_pregunta_core_module(world):
-    # repos → STACK (Enter = go) → PCI no → RAG (Enter = sí) → CORE_MODULE_NAME
-    entrada = "\n".join(["pos", str(world["repos"]["svc-go"]), "", "", "n", "", "svc-core"]) + "\n"
+    # repos → STACK (Enter = go) → PCI no → RAG (Enter = sí) → CORE_MODULE_NAME → resumen (Enter = crear)
+    entrada = "\n".join(["pos", str(world["repos"]["svc-go"]), "", "", "n", "", "svc-core", ""]) + "\n"
     result = _run(["--new-project", "gointer"], input=entrada)
     assert result.exit_code == 0, result.output
     text = _cfg(world, "gointer")
@@ -211,11 +212,11 @@ def test_rag_por_defecto_si_y_no_rag(world):
 
 
 def test_rag_interactivo(world):
-    entrada = "\n".join(["app", str(world["repos"]["svc-py"]), "", "", "n", "n"]) + "\n"
+    entrada = "\n".join(["app", str(world["repos"]["svc-py"]), "", "", "n", "n", ""]) + "\n"  # último: crear
     result = _run(["--new-project", "rag-inter"], input=entrada)
     assert result.exit_code == 0, result.output
     assert "RAG_ENABLED = False" in _cfg(world, "rag-inter") and "RAG: no" in result.output
-    entrada = "\n".join(["app", str(world["repos"]["svc-py"]), "", "", "n", ""]) + "\n"  # Enter = sí
+    entrada = "\n".join(["app", str(world["repos"]["svc-py"]), "", "", "n", "", ""]) + "\n"  # Enter = sí; crear
     result = _run(["--new-project", "rag-default"], input=entrada)
     assert result.exit_code == 0 and "RAG_ENABLED = True" in _cfg(world, "rag-default")
 
@@ -247,3 +248,260 @@ def test_create_project_sin_repos_mantiene_plantilla(world):
     assert "# STACK" in text and "# COMPLIANCE" in text and "svc-pos" in text
     assert r["repos"] == {} and r["repos_root"] is None
     assert any("REPOS_ROOT" in s for s in r["next_steps"])
+
+
+# --- 0.9.0: onboarding (opciones visibles, validación al teclear, resumen y stack sin go en silencio) ---
+
+
+def _flat(result) -> str:
+    """Salida sin los saltos que mete el ancho de la terminal de prueba."""
+    return " ".join(result.output.split())
+
+
+def _bare_repo(world, name: str, *markers: str) -> Path:
+    repo = world["clones"] / name
+    repo.mkdir()
+    for marker in markers:
+        (repo / marker).write_text("x\n", encoding="utf-8")
+    return repo
+
+
+def _exists(world, name: str) -> bool:
+    return (world["data"] / "projects" / name).exists()
+
+
+def test_opciones_visibles_al_renderizar():
+    import io
+
+    from rich.console import Console
+
+    for options in ("go/python/node", "s/N", "S/n", "bedrock/anthropic"):
+        out = io.StringIO()
+        Console(file=out, width=80).print(f"[bold]Pregunta[/bold] {minka_main._opts(options)}: ")
+        assert out.getvalue().strip() == f"Pregunta [{options}]:"
+
+
+def test_opciones_visibles_en_el_alta(world):
+    entrada = "\n".join(["app", str(world["repos"]["svc-py"]), "", "", "", "", ""]) + "\n"
+    result = _run(["--new-project", "visibles"], input=entrada)
+    assert result.exit_code == 0, result.output
+    for hint in ("[go/python/node]", "[s/N]", "[S/n]"):
+        assert hint in result.output, hint
+
+
+def test_opciones_visibles_en_init(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path / "nuevo")
+    result = _run(["init"], input="\n\n\n")  # sin repos, backend y perfil por Enter
+    assert result.exit_code == 0, result.output
+    assert "[bedrock/anthropic]" in result.output
+
+
+def test_nombre_invalido_se_repregunta_al_teclearlo(world):
+    assert _run(["--new-project", "ya-esta", "--repo", f"app={world['repos']['svc-py']}", "--yes"]).exit_code == 0
+    entrada = "\n".join(
+        ["Mi Proyecto", "", "_template", "ya-esta", "bueno", "app", str(world["repos"]["svc-py"]), "", "", "", "", ""]
+    ) + "\n"
+    result = _run(["--new-project"], input=entrada)
+    assert result.exit_code == 0, result.output
+    flat = _flat(result)
+    assert "Nombre inválido: 'Mi Proyecto'" in flat and "Nombre inválido: ''" in flat
+    assert "Nombre inválido: '_template'" in flat and "El proyecto 'ya-esta' ya existe." in flat
+    assert "'app': 'svc-py'" in _cfg(world, "bueno")
+    assert flat.index("Nombre inválido: 'Mi Proyecto'") < flat.index("Repos del proyecto")  # antes de pedir lo demás
+
+
+def test_nombre_invalido_por_argumento(world):
+    # Interactivo: se repregunta antes de pedir repos. Con --yes: falla como siempre, sin crear nada.
+    entrada = "\n".join(["arreglado", "app", str(world["repos"]["svc-py"]), "", "", "", "", ""]) + "\n"
+    result = _run(["--new-project", "Mal Nombre"], input=entrada)
+    assert result.exit_code == 0, result.output
+    assert _exists(world, "arreglado") and "Nombre inválido: 'Mal Nombre'" in _flat(result)
+    result = _run(["--new-project", "Mal Nombre", "--repo", f"app={world['repos']['svc-py']}", "--yes"])
+    assert result.exit_code == 1 and "Nombre inválido" in result.output
+    assert sorted(p.name for p in (world["data"] / "projects").iterdir()) == ["arreglado"]
+
+
+def test_alias_rechaza_rutas_espacios_y_duplicados(world):
+    py, go = str(world["repos"]["svc-py"]), str(world["repos"]["svc-go"])
+    entrada = "\n".join(
+        [
+            py,  # una ruta donde va el alias
+            "mi repo",  # espacios
+            "=" + py,  # alias vacío
+            "app",
+            py,
+            "app",  # duplicado
+            f"app={go}",  # duplicado en una línea
+            "",  # fin de repos
+            "",  # STACK: Enter = python
+            "",  # PCI
+            "",  # RAG
+            "",  # crear
+        ]
+    ) + "\n"
+    result = _run(["--new-project", "alias-demo"], input=entrada)
+    assert result.exit_code == 0, result.output
+    flat = _flat(result)
+    assert "eso parece una ruta" in flat and "el alias no lleva espacios" in flat
+    assert "falta el alias" in flat and flat.count("el alias 'app' ya está en la lista") == 2
+    text = _cfg(world, "alias-demo")
+    assert "'app': 'svc-py'" in text and "svc-go" not in text and "mi repo" not in text
+
+
+def test_alias_igual_ruta_en_una_linea_y_confirmacion_por_repo(world):
+    py, node = str(world["repos"]["svc-py"]), str(world["repos"]["svc-node"])
+    entrada = "\n".join(
+        [
+            f"app={py}",
+            "web = /no/existe",  # alias válido, ruta no: pide solo la ruta
+            node,
+            "",  # fin de repos
+            "python",  # stacks distintos: hay que elegir
+            "",  # PCI
+            "",  # RAG
+            "",  # crear
+        ]
+    ) + "\n"
+    result = _run(["--new-project", "una-linea"], input=entrada)
+    assert result.exit_code == 0, result.output
+    flat = _flat(result)
+    assert "✓ app →" in flat and "✓ web →" in flat and "ruta de web:" in flat
+    assert flat.count("otro alias (Enter para terminar):") == 2 and flat.count(" alias: ") == 1
+    text = _cfg(world, "una-linea")
+    assert "'app': 'svc-py'" in text and "'web': 'svc-node'" in text
+
+
+def test_stack_sin_marcador_exige_eleccion(world):
+    repo = _bare_repo(world, "svc-raro")
+    entrada = "\n".join(["api", str(repo), "", "", "java", "python", "", "", ""]) + "\n"
+    result = _run(["--new-project", "sin-marca"], input=entrada)
+    assert result.exit_code == 0, result.output
+    flat = _flat(result)
+    assert "Ningún repo tiene un marcador de stack reconocido" in flat
+    assert "Hace falta elegir uno: go, python, node." in flat  # Enter no vale
+    assert "'java' no es una opción: go, python, node." in flat  # se repregunta, no aborta
+    assert "Enter = " not in flat and "detectado:" not in flat
+    assert 'STACK = "python"' in _cfg(world, "sin-marca")
+
+
+def test_stacks_distintos_exigen_eleccion(world):
+    r = world["repos"]
+    entrada = "\n".join([f"a={r['svc-go']}", f"b={r['svc-py']}", "", "", "go", "", "", "", ""]) + "\n"
+    result = _run(["--new-project", "mezcla"], input=entrada)
+    assert result.exit_code == 0, result.output
+    flat = _flat(result)
+    assert "Los repos tienen stacks distintos (a=go, b=python)" in flat and "Hace falta elegir uno" in flat
+    assert "aviso: STACK = go, pero los marcadores dicen otra cosa en: b=python." in flat
+    assert 'STACK = "go"' in _cfg(world, "mezcla")
+
+
+def test_detecta_en_todos_los_repos_no_solo_el_primero(world):
+    repo = _bare_repo(world, "svc-docs")
+    entrada = "\n".join([f"docs={repo}", f"app={world['repos']['svc-py']}", "", "", "", "", ""]) + "\n"
+    result = _run(["--new-project", "todos"], input=entrada)
+    assert result.exit_code == 0, result.output
+    assert "detectado: python" in result.output and 'STACK = "python"' in _cfg(world, "todos")
+
+
+def test_pci_y_rag_repreguntan_ante_un_valor_no_reconocido(world):
+    entrada = "\n".join(["app", str(world["repos"]["svc-py"]), "", "", "java", "s", "quizá", "n", ""]) + "\n"
+    result = _run(["--new-project", "repregunta"], input=entrada)
+    assert result.exit_code == 0, result.output
+    assert _flat(result).count("No entendí la respuesta: escribe s o n.") == 2
+    text = _cfg(world, "repregunta")
+    assert 'COMPLIANCE = ["pci"]' in text and "RAG_ENABLED = False" in text
+
+
+def test_resumen_antes_de_crear_y_cancelacion(world):
+    base = ["app", str(world["repos"]["svc-py"]), "", "", "s", "n"]
+    result = _run(["--new-project", "resumen"], input="\n".join(base + ["tal vez", "n"]) + "\n")
+    assert result.exit_code == 1, result.output
+    flat = _flat(result)
+    for piece in ("Resumen", "Nombre : resumen", "Repos : app →", "STACK : python", "PCI : sí", "RAG : no"):
+        assert piece in flat, piece
+    assert "No entendí la respuesta" in flat and "Cancelado: no se creó nada." in flat
+    assert flat.index("Resumen") < flat.index("¿Crear el proyecto?")
+    assert not _exists(world, "resumen") and "Proyecto 'resumen' creado" not in result.output
+    result = _run(["--new-project", "resumen"], input="\n".join(base + ["s"]) + "\n")
+    assert result.exit_code == 0 and _exists(world, "resumen")
+
+
+def test_todo_por_flags_no_pregunta_ni_confirma(world):
+    args = ["--repo", f"app={world['repos']['svc-py']}", "--stack", "python", "--compliance", "pci"]
+    result = _run(["--new-project", "flags-rag", *args, "--rag"], input="")
+    assert result.exit_code == 0, result.output
+    assert "Resumen" not in result.output and "¿Crear el proyecto?" not in result.output
+    result = _run(["--new-project", "flags-yes", *args, "--yes"], input="")
+    assert result.exit_code == 0, result.output
+    assert "Resumen" not in result.output and "¿Crear el proyecto?" not in result.output and "aviso:" not in result.output
+    assert 'STACK = "python"' in _cfg(world, "flags-yes") and 'COMPLIANCE = ["pci"]' in _cfg(world, "flags-yes")
+
+
+def test_yes_sin_marcador_mantiene_go_con_aviso(world):
+    repo = _bare_repo(world, "svc-nada")
+    result = _run(["--new-project", "yes-go", "--repo", f"api={repo}", "--yes"])
+    assert result.exit_code == 0, result.output
+    assert 'STACK = "go"' in _cfg(world, "yes-go")
+    flat = _flat(result)
+    assert "aviso: ningún repo tiene un marcador de stack reconocido: se usa STACK = go por defecto" in flat
+    assert "--stack python|node" in flat
+
+
+def test_yes_usa_el_marcador_de_otro_repo_si_el_primero_no_tiene(world):
+    repo = _bare_repo(world, "svc-vacio")
+    args = ["--repo", f"docs={repo}", "--repo", f"app={world['repos']['svc-py']}", "--yes"]
+    result = _run(["--new-project", "yes-otro", *args])
+    assert result.exit_code == 0, result.output
+    assert 'STACK = "python"' in _cfg(world, "yes-otro")
+    assert "se usa STACK = python, detectado en app." in _flat(result)
+    # El primer repo con marcador sigue mandando, como siempre; la mezcla solo añade el aviso.
+    r = world["repos"]
+    result = _run(["--new-project", "yes-mix", "--repo", f"a={r['svc-go']}", "--repo", f"b={r['svc-py']}", "--yes"])
+    assert result.exit_code == 0 and 'STACK = "go"' in _cfg(world, "yes-mix")
+    assert "los marcadores dicen otra cosa en: b=python." in _flat(result)
+
+
+def test_aviso_si_el_stack_elegido_difiere_del_detectado(world):
+    result = _run(["--new-project", "difiere", "--repo", f"app={world['repos']['svc-py']}", "--stack", "go", "--yes"])
+    assert result.exit_code == 0 and 'STACK = "go"' in _cfg(world, "difiere")
+    assert "aviso: STACK = go, pero los marcadores dicen otra cosa en: app=python." in _flat(result)
+    result = _run(["--new-project", "coincide", "--repo", f"app={world['repos']['svc-py']}", "--stack", "python", "--yes"])
+    assert result.exit_code == 0 and "aviso:" not in result.output
+
+
+@pytest.mark.parametrize("marker", ["pom.xml", "build.gradle", "build.gradle.kts", "Cargo.toml"])
+def test_aviso_de_marcador_no_soportado(world, marker):
+    repo = _bare_repo(world, "svc-otro", marker)
+    result = _run(["--new-project", "no-soportado", "--repo", f"api={repo}", "--yes"])
+    assert result.exit_code == 0, result.output  # no falla: los scripts existentes siguen pasando
+    flat = _flat(result)
+    assert f"aviso: api tiene {marker}:" in flat and "solo go, python y node" in flat
+    assert 'STACK = "go"' in _cfg(world, "no-soportado")
+    entrada = "\n".join(["api", str(repo), "", "node", "", "", ""]) + "\n"
+    result = _run(["--new-project", "no-soportado-i"], input=entrada)
+    assert result.exit_code == 0, result.output
+    assert f"aviso: api tiene {marker}:" in _flat(result) and 'STACK = "node"' in _cfg(world, "no-soportado-i")
+
+
+def test_survey_stacks(world):
+    r = world["repos"]
+    raro = _bare_repo(world, "svc-jvm", "pom.xml", "build.gradle")
+    survey = ps.survey_stacks({"a": str(r["svc-go"]), "b": str(r["svc-py"]), "j": str(raro)})
+    assert survey.detected == {"a": "go", "b": "python", "j": None}
+    assert survey.stacks == ["go", "python"] and survey.single is None
+    assert survey.mismatches("go") == {"b": "python"} and survey.mismatches("node") == {"a": "go", "b": "python"}
+    assert survey.unsupported == {"j": ["pom.xml", "build.gradle"]} and survey.unsupported_only() == survey.unsupported
+    solo = ps.survey_stacks({"b": str(r["svc-py"]), "j": str(raro)})
+    assert solo.single == "python" and solo.mismatches("python") == {}
+    vacio = ps.survey_stacks({})
+    assert vacio.stacks == [] and vacio.single is None and vacio.mismatches("go") == {}
+    # Un repo con marcador soportado y otro que no lo es: se avisa, pero no cuenta como "solo no soportado".
+    mixto = _bare_repo(world, "svc-mixto", "go.mod", "Cargo.toml")
+    both = ps.survey_stacks({"m": str(mixto)})
+    assert both.detected == {"m": "go"} and both.unsupported == {"m": ["Cargo.toml"]} and both.unsupported_only() == {}
+
+
+def test_validate_project_name():
+    assert ps.validate_project_name("mi-proyecto") is None and ps.validate_project_name("a1") is None
+    for bad in ("", "Mi Proyecto", "mi_proyecto", "-x", "x-", "x--y", "_template"):
+        assert "Nombre inválido" in ps.validate_project_name(bad)

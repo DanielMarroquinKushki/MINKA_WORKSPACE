@@ -45,6 +45,7 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.prompt import Confirm
 from rich.table import Table
@@ -735,26 +736,126 @@ def _parse_repo_flags(flags: list[str]) -> dict[str, str]:
     return repos
 
 
+def _opts(text: str) -> str:
+    """Opciones de un prompt entre corchetes, escapadas: sin escape Rich toma `[s/N]` o
+    `[go/python/node]` por una etiqueta de estilo y no las muestra."""
+    return escape(f"[{text}]")
+
+
+_YES_ANSWERS = ("s", "si", "sí", "y", "yes")
+_NO_ANSWERS = ("n", "no")
+
+
+def _ask_yes_no(prompt: str, default: bool) -> bool:
+    """Sí/no con default por Enter; ante otra cosa repregunta en vez de asumir."""
+    while True:
+        answer = console.input(prompt).strip().lower()
+        if not answer:
+            return default
+        if answer in _YES_ANSWERS:
+            return True
+        if answer in _NO_ANSWERS:
+            return False
+        console.print("  [yellow]No entendí la respuesta: escribe s o n.[/yellow]")
+
+
+def _ask_project_name(name: str, projects_dir: Path) -> str:
+    """Nombre válido antes de seguir. Un nombre tecleado que ya existe se repregunta; el que
+    llegó como argumento y ya existe lo corta quien llama, como siempre."""
+    from minka.core.project_scaffold import validate_project_name
+
+    typed = False
+    while True:
+        if not name:
+            name = console.input("[bold]Nombre del proyecto[/bold] (kebab-case, ej: mi-proyecto): ").strip()
+            typed = True
+        error = validate_project_name(name)
+        if error is None and typed and (projects_dir / name).exists():
+            error = f"El proyecto '{name}' ya existe."
+        if error is None:
+            return name
+        console.print(f"[yellow]{escape(error)}[/yellow]")
+        name = ""
+
+
+def _alias_error(alias: str, repos: dict[str, str]) -> str | None:
+    if not alias:
+        return "falta el alias antes del '='."
+    if "/" in alias or "\\" in alias or alias.startswith(("~", ".")):
+        return "eso parece una ruta: escribe primero el alias (ej: api) y después la ruta, o alias=ruta."
+    if any(ch.isspace() for ch in alias):
+        return "el alias no lleva espacios (ej: api)."
+    if alias in repos:
+        return f"el alias '{alias}' ya está en la lista."
+    return None
+
+
 def _ask_repos_interactive() -> dict[str, str]:
     console.print(
-        "\n[bold]Repos del proyecto[/bold] (alias y ruta absoluta; Enter en el alias para terminar)"
+        "\n[bold]Repos del proyecto[/bold] (alias y ruta absoluta, o alias=ruta en una línea; "
+        "Enter en el alias para terminar)"
     )
     repos: dict[str, str] = {}
     while True:
-        alias = console.input("  alias: ").strip()
-        if not alias:
+        entry = console.input("  otro alias (Enter para terminar): " if repos else "  alias: ").strip()
+        if not entry:
             if repos:
                 return repos
             console.print("  [yellow]Hace falta al menos un repo.[/yellow]")
             continue
+        alias, _, path = entry.partition("=")
+        alias, path = alias.strip(), path.strip()
+        error = _alias_error(alias, repos)
+        if error:
+            console.print(f"  [yellow]{escape(error)}[/yellow]")
+            continue
         while True:
-            path = console.input(f"  ruta de {alias}: ").strip()
             if not path:
-                break
+                path = console.input(f"  ruta de {escape(alias)}: ").strip()
+                if not path:
+                    break
             if Path(path).expanduser().is_dir():
                 repos[alias] = path
+                console.print(f"  [green]✓[/green] {escape(alias)} → {escape(path)}")
                 break
             console.print("  [yellow]esa ruta no existe; vuelve a escribirla (Enter para cancelar el alias).[/yellow]")
+            path = ""
+
+
+def _ask_stack(survey) -> str:
+    """STACK interactivo: Enter solo vale cuando todos los repos con marcador coinciden."""
+    from minka.core.project_scaffold import STACKS
+
+    single = survey.single
+    options = ", ".join(STACKS)
+    hint = f" (detectado: {single}) (Enter = {single})" if single else ""
+    if not single and survey.stacks:
+        found = ", ".join(f"{alias}={s}" for alias, s in survey.detected.items() if s)
+        console.print(f"\n[yellow]Los repos tienen stacks distintos ({escape(found)}): elige uno.[/yellow]")
+    elif not single:
+        console.print(
+            "\n[yellow]Ningún repo tiene un marcador de stack reconocido (go.mod, pyproject.toml, setup.py, "
+            "requirements.txt, package.json): elige uno.[/yellow]"
+        )
+    while True:
+        answer = console.input(f"\n[bold]STACK[/bold] {_opts('go/python/node')}{hint}: ").strip().lower()
+        if not answer and single:
+            return single
+        if answer in STACKS:
+            return answer
+        console.print(
+            f"  [yellow]Hace falta elegir uno: {options}.[/yellow]"
+            if not answer
+            else f"  [yellow]'{escape(answer)}' no es una opción: {options}.[/yellow]"
+        )
+
+
+def _warn_unsupported_markers(survey) -> None:
+    for alias, marks in survey.unsupported.items():
+        console.print(
+            f"[yellow]aviso:[/yellow] {escape(alias)} tiene {', '.join(marks)}: {APP_NAME} no tiene perfil para ese "
+            "stack (solo go, python y node); el STACK decide qué archivos se leen e indexan."
+        )
 
 
 def _new_project_flow(
@@ -765,24 +866,29 @@ def _new_project_flow(
     yes: bool,
     rag: bool | None = None,
 ) -> None:
-    """`minka --new-project`: nombre, repos, STACK (detectado del primer repo), COMPLIANCE,
-    creación, doctor del proyecto y siguientes pasos. Nunca sobrescribe un proyecto."""
+    """`minka --new-project`: nombre, repos, STACK (detectado en todos los repos), COMPLIANCE, RAG,
+    resumen con confirmación si hubo preguntas, creación, doctor del proyecto y siguientes pasos.
+    Nunca sobrescribe un proyecto. Con --yes o todo por flags no pregunta ni confirma."""
     from minka.core import doctor
     from minka.core.project_scaffold import (
         STACKS,
         InvalidProjectNameError,
         ProjectExistsError,
         create_project,
-        detect_stack,
+        survey_stacks,
+        validate_project_name,
     )
 
-    if not name:
-        if yes:
+    projects_dir = Path(getattr(config, "PROJECTS_DIR", Path(config.DATA_DIR) / "projects"))
+    asked = False  # hubo al menos una pregunta: antes de crear se muestra el resumen y se confirma
+    if yes:
+        if not name:
             console.print("[red]--new-project necesita el nombre del proyecto con --yes.[/red]")
             raise typer.Exit(code=2)
-        name = console.input("[bold]Nombre del proyecto[/bold] (kebab-case, ej: mi-proyecto): ").strip()
+    elif not name or validate_project_name(name):
+        name = _ask_project_name(name, projects_dir)
+        asked = True
 
-    projects_dir = Path(getattr(config, "PROJECTS_DIR", Path(config.DATA_DIR) / "projects"))
     if (projects_dir / name).exists():
         console.print(f"[red]El proyecto '{name}' ya existe en {projects_dir / name}. No se toca nada.[/red]")
         raise typer.Exit(code=1)
@@ -794,31 +900,50 @@ def _new_project_flow(
             raise typer.Exit(code=2)
     if not repos and not yes:
         repos = _ask_repos_interactive()
+        asked = True
 
-    detected = detect_stack(next(iter(repos.values()))) if repos else None
+    survey = survey_stacks(repos)
+    _warn_unsupported_markers(survey)
     if stack is None:
-        default = detected or "go"
         if yes:
-            stack = default
+            # Mismo criterio de siempre: el marcador del primer repo; si no tiene, el de otro repo; si no, go.
+            first = next(iter(survey.detected.values()), None)
+            stack = first or (survey.stacks[0] if survey.stacks else None)
+            if stack and not first:
+                source = next(alias for alias, s in survey.detected.items() if s)
+                console.print(
+                    f"[yellow]aviso:[/yellow] el primer repo no tiene marcador de stack: se usa STACK = {stack}, "
+                    f"detectado en {escape(source)}."
+                )
+            if stack is None:
+                stack = "go"
+                console.print(
+                    "[yellow]aviso:[/yellow] ningún repo tiene un marcador de stack reconocido: se usa "
+                    "STACK = go por defecto. Si no es Go, repite con --stack python|node o corrige STACK en "
+                    "el config.py del proyecto."
+                )
         else:
-            hint = f" (detectado: {detected})" if detected else ""
-            answer = console.input(f"\n[bold]STACK[/bold] [go/python/node]{hint} (Enter = {default}): ").strip().lower()
-            stack = answer or default
+            stack = _ask_stack(survey)
+            asked = True
     if stack not in STACKS:
         console.print(f"[red]STACK inválido: '{stack}'. Opciones: {', '.join(STACKS)}.[/red]")
         raise typer.Exit(code=2)
+    mismatches = survey.mismatches(stack)
+    if mismatches:
+        found = ", ".join(f"{alias}={s}" for alias, s in mismatches.items())
+        console.print(f"[yellow]aviso:[/yellow] STACK = {stack}, pero los marcadores dicen otra cosa en: {escape(found)}.")
 
     compliance = [c.strip().lower() for c in compliance_flags if c.strip()]
     if not compliance and not yes:
-        answer = console.input("[bold]¿Aplica PCI-DSS?[/bold] [s/N]: ").strip().lower()
-        compliance = ["pci"] if answer in ("s", "si", "sí", "y", "yes") else []
+        compliance = ["pci"] if _ask_yes_no(f"[bold]¿Aplica PCI-DSS?[/bold] {_opts('s/N')}: ", False) else []
+        asked = True
 
     if rag is None:
         if yes:
             rag = True
         else:
-            answer = console.input("[bold]¿Activar búsqueda semántica (RAG)?[/bold] [S/n]: ").strip().lower()
-            rag = answer not in ("n", "no")
+            rag = _ask_yes_no(f"[bold]¿Activar búsqueda semántica (RAG)?[/bold] {_opts('S/n')}: ", True)
+            asked = True
 
     core_module = None
     if stack == "go" and not yes:
@@ -828,6 +953,24 @@ def _new_project_flow(
             ).strip()
             or None
         )
+        asked = True
+
+    if asked:
+        console.print("\n[bold]Resumen[/bold]")
+        rows = [("Nombre", name)]
+        rows += [("Repos" if i == 0 else "", f"{alias} → {path}") for i, (alias, path) in enumerate(repos.items())]
+        rows += [
+            ("STACK", stack),
+            ("PCI", "sí" if "pci" in compliance else "no"),
+            ("RAG", "sí" if rag else "no"),
+        ]
+        if core_module:
+            rows.append(("Core", core_module))
+        for label, value in rows:
+            console.print(f"  {label.ljust(6)} {': ' if label else '  '}{value}", markup=False, highlight=False)
+        if not _ask_yes_no(f"[bold]¿Crear el proyecto?[/bold] {_opts('S/n')}: ", True):
+            console.print("[yellow]Cancelado: no se creó nada.[/yellow]")
+            raise typer.Exit(code=1)
 
     try:
         result = create_project(
@@ -2401,7 +2544,7 @@ def knowledge_init(
         return
 
     if not yes:
-        answer = console.input("¿Aplicar el borrador a knowledge/extracted/? [s/N]: ").strip().lower()
+        answer = console.input(f"¿Aplicar el borrador a knowledge/extracted/? {_opts('s/N')}: ").strip().lower()
         if answer not in ("s", "si", "sí", "y", "yes"):
             console.print("Sin cambios.")
             raise typer.Exit(code=0)
@@ -2452,7 +2595,7 @@ def init_cmd(
         repos[alias] = path
         if not Path(path).expanduser().is_dir():
             console.print("  [yellow]aviso:[/yellow] esa ruta no existe todavía; se guarda igual.")
-    backend = console.input("\n[bold]Backend[/bold] [bedrock/anthropic] (Enter = bedrock): ").strip().lower() or "bedrock"
+    backend = console.input(f"\n[bold]Backend[/bold] {_opts('bedrock/anthropic')} (Enter = bedrock): ").strip().lower() or "bedrock"
     if backend not in ("bedrock", "anthropic"):
         backend = "bedrock"
     profile = ""
