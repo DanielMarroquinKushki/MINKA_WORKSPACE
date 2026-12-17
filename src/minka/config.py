@@ -165,6 +165,10 @@ MEMORIA_KEEP_DAYS = int(os.getenv("MEMORIA_KEEP_DAYS", "30"))
 LIVE_CONTEXT_MAX_LINES = int(os.getenv("LIVE_CONTEXT_MAX_LINES", "60"))
 LIVE_CONTEXT_MAX_TOKENS = int(os.getenv("LIVE_CONTEXT_MAX_TOKENS", "750"))
 LIVE_CONTEXT_STALE_DAYS = int(os.getenv("LIVE_CONTEXT_STALE_DAYS", "7"))
+# Bloque "Última sesión" (0.10.0): últimos turnos del punto de control + última entrada de la bitácora, en el
+# mensaje user del primer turno de la sesión (guiado y libre). Tope propio, aparte del contexto vivo.
+LAST_SESSION_MAX_LINES = int(os.getenv("LAST_SESSION_MAX_LINES", "40"))
+LAST_SESSION_MAX_TOKENS = int(os.getenv("LAST_SESSION_MAX_TOKENS", "900"))
 # Verificador: una fecha o ADR del session_log/decisions_log citada en la respuesta con más de estos
 # días lleva "(entrada del <fecha>; verifica en el código)". Esos archivos son solo evidencia del
 # verificador: nunca van al prompt ni a AGENT_KNOWLEDGE.
@@ -254,6 +258,8 @@ MINGA_SESSION_MAX_USD = float(os.getenv("MINGA_SESSION_MAX_USD", "10.0"))
 CONTEXT_DECISIONS_ENABLED = os.getenv("CONTEXT_DECISIONS_ENABLED", "true").strip().lower() in ("1", "true", "yes")
 CONTEXT_DECISIONS_MAX = int(os.getenv("CONTEXT_DECISIONS_MAX", "3"))
 CONTEXT_DECISIONS_MAX_TOKENS = int(os.getenv("CONTEXT_DECISIONS_MAX_TOKENS", "600"))
+# 0.10.0: títulos de las decisiones más recientes para Minga y cuando ninguna coincide con el pedido.
+CONTEXT_DECISIONS_RECENT = int(os.getenv("CONTEXT_DECISIONS_RECENT", "3"))
 # Coincidencia por prefijo de 5 letras en el selector (anula/anular/anulación) cuando la exacta
 # devuelve < 2. Apagada por defecto: medida sobre el historial real no añadió decisiones útiles.
 CONTEXT_DECISIONS_PREFIX = os.getenv("CONTEXT_DECISIONS_PREFIX", "false").strip().lower() in ("1", "true", "yes")

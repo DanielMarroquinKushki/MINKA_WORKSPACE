@@ -126,3 +126,79 @@ def test_barra_colorea_el_segmento_del_modo():
     guided = shell.toolbar_text(project="demo", repo=None, turns=1, session_usd=0.1, ceiling=5.0, width=200)
     assert [c.split(".")[-1] for c, _ in shell.toolbar_segments(guided) if not c.endswith("sep")] == [
         "project", "turns", "cost", "keys"]
+
+
+# ---------------------------------------------------------------------------
+# 0.10.0 — "Última sesión" y decisiones recientes en el mensaje user de Minga; el system no cambia
+# ---------------------------------------------------------------------------
+
+HOOK = ("## Memoria del proyecto\n- Historial de sesiones → `dev-agent/projects/demo/knowledge/team/session_log.md`\n"
+        "- Decisiones (ADRs) → `dev-agent/projects/demo/knowledge/team/decisions_log.md`\n")
+ADRS = ("# Decisiones\n\n## ADR-001 — Reintentos del logon\n**Fecha:** 2026-01-05\n**Estado:** Aceptada\n"
+        "**Decisión:** tres reintentos.\n\n## ADR-002 — Formato de montos\n**Fecha:** 2026-01-20\n"
+        "**Estado:** Aceptada\n**Decisión:** montos en centavos.\n")
+
+
+def test_ultima_sesion_llega_a_minga_en_el_user_y_el_system_no_cambia(world, tmp_path, monkeypatch):  # noqa: F811
+    from datetime import datetime
+
+    from minka.core.memory import checkpoint, decisions
+    from minka.core.memory import live_context as lc
+
+    _project(tmp_path, monkeypatch, f"# demo\n\n## Próximo paso\n- Probar el logon\n\n{HOOK}")
+    team = tmp_path / "projects" / "demo" / "knowledge" / "team"
+    (team / "session_log.md").write_text("# Bitácora\n\n## 2026-12-01 — Logon cableado\n- Falta probar en QA.\n", encoding="utf-8")
+    (team / "decisions_log.md").write_text(ADRS, encoding="utf-8")
+    monkeypatch.setattr(config, "PRIVATE_MODE", False, raising=False)
+    assert checkpoint.save(config, "demo", f"revisa el logon con la llave {AWS_KEY}", "## Conclusión\nEl logon reintenta 3 veces.",
+                           "repl", now=datetime(2026, 12, 1, 18, 5))
+    assert checkpoint.save(config, "demo", "¿y el reverso?", "Va por la cola de reversos.", "repl",
+                           now=datetime(2026, 12, 1, 18, 20), mode="libre")
+    baseline.reset_cache()
+    before = (baseline.compute_prompt_hash(), baseline.compute_minga_hash())
+
+    o = _free(world)
+    o.run("¿qué hicimos la última vez?")
+    o.run("¿y qué sigue?")
+    first, second = world.client.requests
+    user = first["messages"][-1]["content"]
+    assert isinstance(user, str) and user.rstrip().endswith("¿qué hicimos la última vez?")
+    # El bloque llega en el mensaje user, redactado, con los turnos (el más reciente primero) y la bitácora.
+    assert lc.LAST_SESSION_LABEL in user and AWS_KEY not in repr(first) and "[REDACTED:AWS_ACCESS_KEY]" in user
+    assert user.index("2026-12-01 18:20 · libre · ¿y el reverso? → Va por la cola de reversos.") < user.index(
+        "2026-12-01 18:05 · guiado · revisa el logon")
+    assert "→ El logon reintenta 3 veces." in user and "## 2026-12-01 — Logon cableado" in user
+    assert user.index(lc.LABEL) < user.index(lc.LAST_SESSION_LABEL) < user.index("¿qué hicimos la última vez?")
+    # Sin el anzuelo: Minga no ve rutas a archivos que no puede leer.
+    assert "Memoria del proyecto" not in user and "session_log.md" not in user and "Probar el logon" in user
+    # Títulos de las decisiones más recientes, solo títulos.
+    assert f"{decisions.RECENT_LABEL}:" in user and "montos en centavos" not in user
+    assert user.index("- ADR-002 (2026-01-20, Aceptada): Formato de montos") < user.index(
+        "- ADR-001 (2026-01-05, Aceptada): Reintentos del logon")
+    # El system es el mismo con y sin bloque, y nada de esto está en él: la huella de Minga no se mueve.
+    assert first["system"] == second["system"]
+    for piece in (lc.LAST_SESSION_LABEL, "Logon cableado", "ADR-002", "Probar el logon", "El logon reintenta"):
+        assert piece not in str(first["system"]), piece
+    baseline.reset_cache()
+    assert (baseline.compute_prompt_hash(), baseline.compute_minga_hash()) == before
+    assert before[1] == "3fe7f95c1761"
+    # Solo en el primer turno: después lo lleva el historial. Las decisiones recientes siguen en cada turno.
+    later = second["messages"][-1]["content"]
+    assert lc.LAST_SESSION_LABEL not in later and "2026-12-01 18:05" not in later
+    assert f"{decisions.RECENT_LABEL}:" in later and later.rstrip().endswith("¿y qué sigue?")
+    # Y el turno de Minga queda en el anillo para la próxima sesión.
+    ring = checkpoint.turns(checkpoint.load(config, "demo"))
+    assert [t["mode"] for t in ring] == ["guiado", "libre", "libre", "libre"]
+
+
+def test_sin_punto_de_control_ni_decisiones_el_mensaje_de_minga_es_el_de_siempre(world, tmp_path, monkeypatch):  # noqa: F811
+    from minka.core.memory import live_context as lc
+
+    _project(tmp_path, monkeypatch, "# demo\n\n## Próximo paso\n- Probar el logon\n")
+    monkeypatch.setattr(config, "PRIVATE_MODE", False, raising=False)
+    o = _free(world)
+    o.run("¿en qué estábamos?")
+    (req,) = world.client.requests
+    live = o.live_context()
+    assert req["messages"][-1]["content"] == f"{live.user_block()}\n\n---\n\n¿en qué estábamos?"
+    assert lc.LAST_SESSION_LABEL not in repr(req) and "Decisiones más recientes" not in repr(req)

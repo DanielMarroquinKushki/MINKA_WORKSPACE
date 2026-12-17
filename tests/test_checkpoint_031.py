@@ -15,10 +15,11 @@ from typer.testing import CliRunner
 from minka import main as minka_main
 from minka._app import SOURCE_ENV
 from minka.config_loader import config
-from minka.core import ayuda, baseline, shell
+from minka.core import ayuda, baseline, minga, shell
 from minka.core.memory import checkpoint
 from minka.core.orchestrator import planner
 from minka.core.orchestrator.orchestrator import Orchestrator
+from test_minga_040 import _free, world  # noqa: F401 — fixture compartida (modo libre simulado)
 from test_repl_input import ENTER, _Orch
 from test_shell_nivel2 import _reader
 
@@ -194,3 +195,142 @@ def test_prompt_hash_no_cambia_con_punto_de_control(tmp_path, monkeypatch):
     without = baseline.compute_prompt_hash()
     checkpoint.save(config, "demo", "tema", RESULT, "repl", now=NOW)
     assert baseline.compute_prompt_hash() == without
+
+
+# ---------------------------------------------------------------------------
+# 0.10.0 — anillo de los últimos turnos, formato previo y modo libre
+# ---------------------------------------------------------------------------
+
+
+def _write_v1(tmp_path, project="demo", **over):
+    """Punto de control tal como lo escribía la versión previa: un solo turno en la raíz, sin `turns` ni `mode`."""
+    data = {"version": 1, "ts": "2026-12-01 18:05", "project": project, "topic": "tema viejo",
+            "conclusion": "conclusión vieja"}
+    data.update(over)
+    path = checkpoint.path_for(config, project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def test_lee_el_formato_previo_como_anillo_de_un_turno(tmp_path, monkeypatch):
+    _cfg(tmp_path, monkeypatch)
+    path = _write_v1(tmp_path)
+    data = checkpoint.load(config, "demo")
+    assert data["topic"] == "tema viejo" and "turns" not in data
+    assert checkpoint.turns(data) == [
+        {"ts": "2026-12-01 18:05", "mode": "guiado", "topic": "tema viejo", "conclusion": "conclusión vieja"}
+    ]
+    # El aviso y /ayuda siguen leyendo el archivo previo sin cambios.
+    assert "2026-12-01 18:05" in checkpoint.notice_line(data) and "tema viejo" in checkpoint.notice_line(data)
+    assert checkpoint.detail_lines(data)[1].strip() == "Conclusión: conclusión vieja"
+    # El siguiente turno conserva el previo como primer elemento del anillo y pasa al formato nuevo.
+    assert checkpoint.save(config, "demo", "tema nuevo", "## Conclusión\nlisto", "repl", now=NOW)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["version"] == 2 and data["topic"] == "tema nuevo" and data["mode"] == "guiado"
+    assert [t["topic"] for t in data["turns"]] == ["tema viejo", "tema nuevo"]
+    assert checkpoint.turns(None) == [] and checkpoint.turns({}) == []
+
+
+def test_formato_previo_ilegible_o_de_otro_proyecto_no_entra_al_anillo(tmp_path, monkeypatch):
+    _cfg(tmp_path, monkeypatch)
+    path = _write_v1(tmp_path, project="otro")
+    path.rename(checkpoint.path_for(config, "demo"))  # archivo de "demo" con contenido de "otro"
+    assert checkpoint.load(config, "demo") is None
+    assert checkpoint.save(config, "demo", "único", "## Conclusión\nx", "repl", now=NOW)
+    assert [t["topic"] for t in checkpoint.turns(checkpoint.load(config, "demo"))] == ["único"]
+    checkpoint.path_for(config, "demo").write_text("{no es json", encoding="utf-8")
+    assert checkpoint.save(config, "demo", "tras roto", "## Conclusión\nx", "repl", now=NOW)
+    assert [t["topic"] for t in checkpoint.turns(checkpoint.load(config, "demo"))] == ["tras roto"]
+    # Un `turns` con basura no rompe la lectura: se quedan solo los turnos con fecha.
+    assert checkpoint.turns({"ts": "x", "turns": [1, {"topic": "sin ts"}, {"ts": "2026-12-02 10:00"}]}) == [
+        {"ts": "2026-12-02 10:00", "mode": "guiado", "topic": "", "conclusion": ""}
+    ]
+
+
+def test_anillo_guarda_los_ultimos_cinco_redactados_y_0600(tmp_path, monkeypatch):
+    _cfg(tmp_path, monkeypatch)
+    for i in range(1, 8):
+        secret = f" con llave {AWS_KEY}" if i == 4 else ""
+        mode = "libre" if i % 2 == 0 else "guiado"
+        assert checkpoint.save(config, "demo", f"pedido {i}{secret}", f"## Conclusión\ncierre {i}{secret}", "repl",
+                               now=NOW.replace(minute=i), mode=mode)
+    path = checkpoint.path_for(config, "demo")
+    raw = path.read_text(encoding="utf-8")
+    assert AWS_KEY not in raw and "[REDACTED:AWS_ACCESS_KEY]" in raw
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600 and stat.S_IMODE(os.stat(path.parent).st_mode) == 0o700
+    data = checkpoint.load(config, "demo")
+    ring = checkpoint.turns(data)
+    assert checkpoint.RING_TURNS == 5 and len(data["turns"]) == 5 and len(ring) == 5
+    assert [t["topic"].split(" con ")[0] for t in ring] == [f"pedido {i}" for i in range(3, 8)]  # del más antiguo al último
+    assert [t["mode"] for t in ring] == ["guiado", "libre", "guiado", "libre", "guiado"]
+    assert [t["ts"] for t in ring] == [f"2026-12-08 09:0{i}" for i in range(3, 8)]
+    assert ring[-1]["conclusion"] == "cierre 7" and set(ring[0]) == {"ts", "mode", "topic", "conclusion"}
+    # La raíz sigue siendo el último turno: es lo que leen el aviso al abrir y /ayuda.
+    assert (data["ts"], data["topic"], data["conclusion"]) == (ring[-1]["ts"], "pedido 7", "cierre 7")
+    assert "pedido 7" in checkpoint.notice_line(data)
+
+
+def test_el_guiado_acumula_turnos_en_el_anillo(tmp_path, monkeypatch):
+    _cfg(tmp_path, monkeypatch)
+    o = _orch(tmp_path, monkeypatch)
+    o.run("analiza el flujo de pagos y genera un reporte de riesgos")
+    o.run("analiza el flujo de reversos y genera un reporte de riesgos")
+    ring = checkpoint.turns(checkpoint.load(config, "demo"))
+    assert [t["mode"] for t in ring] == ["guiado", "guiado"]
+    assert ring[0]["topic"].startswith("analiza el flujo de pagos") and ring[1]["topic"].startswith("analiza el flujo de reversos")
+
+
+def test_modo_libre_escribe_el_punto_de_control(world, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(config, "ACTIVE_PROJECT", "demo", raising=False)
+    monkeypatch.setattr(config, "PRIVATE_MODE", False, raising=False)
+    o = _free(world)
+    o.run(f"¿dónde se resuelve el token? la llave es {AWS_KEY}")
+    path = checkpoint.path_for(config, "demo")
+    raw = path.read_text(encoding="utf-8")
+    assert AWS_KEY not in raw and "[REDACTED:AWS_ACCESS_KEY]" in raw
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    data = json.loads(raw)
+    assert data["mode"] == minga.MODE_FREE == "libre" and data["topic"].startswith("¿dónde se resuelve el token?")
+    assert data["conclusion"] == "Hola. El token se resuelve en el gateway."
+    o.run("¿y el reverso?")
+    assert [t["mode"] for t in checkpoint.turns(checkpoint.load(config, "demo"))] == ["libre", "libre"]
+
+
+def test_modo_libre_no_escribe_con_bridge_evals_privado_ni_respuesta_vacia(world, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(config, "ACTIVE_PROJECT", "demo", raising=False)
+    path = checkpoint.path_for(config, "demo")
+    o = _free(world)
+    ticks = iter(range(0, 10_000, 100))
+    o.free_budget.clock = lambda: next(ticks)  # corridas separadas: el freno de ráfaga no es lo que se prueba
+    monkeypatch.setenv(SOURCE_ENV, "bridge")
+    o.run("pregunta por bridge")
+    assert not path.exists()
+    monkeypatch.delenv(SOURCE_ENV)
+    o.source = "eval_quality"
+    o.run("pregunta de un eval")
+    assert not path.exists()
+    o.source = "repl"
+    monkeypatch.setattr(config, "PRIVATE_MODE", True, raising=False)
+    o.run("pregunta en privado")
+    assert not path.exists() and checkpoint.load(config, "demo") is None
+    monkeypatch.setattr(config, "PRIVATE_MODE", False, raising=False)
+    world.client.text = ""
+    o.run("pregunta sin respuesta")  # no es un turno útil
+    assert not path.exists()
+    world.client.text = "Ahora sí."
+    o.run("pregunta normal")
+    assert path.exists()
+
+
+def test_guiado_no_escribe_con_bridge_ni_privado(tmp_path, monkeypatch):
+    _cfg(tmp_path, monkeypatch)
+    o = _orch(tmp_path, monkeypatch)
+    path = checkpoint.path_for(config, "demo")
+    monkeypatch.setenv(SOURCE_ENV, "bridge")
+    o.run("analiza el flujo de pagos y genera un reporte de riesgos")
+    assert not path.exists()
+    monkeypatch.delenv(SOURCE_ENV)
+    monkeypatch.setattr(config, "PRIVATE_MODE", True, raising=False)
+    o.run("analiza el flujo de pagos y genera un reporte de riesgos")
+    assert not path.exists()

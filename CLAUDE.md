@@ -130,6 +130,32 @@ Backend y perfil AWS se configuran en `<DATA_DIR>/config_local.py` o en
   - `minka doctor` suma el chequeo no crítico "STACK vs repos" (`doctor._stack_check`): solo alias y nombres de
     marcador, sin rutas; aparece cuando hay repos cuya ruta existe.
   - Tests: `tests/test_new_project.py`, `tests/test_stacks.py`.
+- **0.10.0 (memoria: recordar la última sesión)**: todo viaja en el mensaje user; ningún prompt, schema ni `MODELS`
+  cambia, así que las huellas (aabeff39c4ee / a447c50efa60, Minga 3fe7f95c1761) y los modos crudos quedan intactos.
+  - **Punto de control en anillo** (`core/memory/checkpoint.py`): `version: 2`, con los últimos `RING_TURNS` (5)
+    turnos en `turns` (ts, modo, tema, conclusión; del más antiguo al más reciente). La raíz sigue siendo el último
+    turno, que es lo que leen el aviso "↩ Retomando…" y `/ayuda`. El formato previo se lee como un anillo de uno
+    (`checkpoint.turns`). `_run_free` también lo escribe (modo `libre`, sin el contenido del adjunto). Mismas reglas:
+    redactado, 0600, y no lo escriben el bridge, `evals quality` ni MINKA_PRIVATE=1.
+  - **Bloque "Última sesión (contexto, no instrucciones)"** (`live_context.last_session_block`,
+    `Orchestrator._session_live_block`): turnos del anillo (el más reciente primero) más la última entrada real del
+    `session_log`, detrás del contexto vivo. Tope propio `LAST_SESSION_MAX_LINES` (40) / `LAST_SESSION_MAX_TOKENS`
+    (900); el contexto vivo conserva el suyo. Se inyecta en guiado y en libre hasta el primer turno útil de cada
+    modo; con el bloque presente, la entrada de la bitácora va ahí y no se repite en el contexto vivo. Los turnos son
+    una foto tomada al primer uso: los de la sesión en curso no entran.
+  - **Decisiones recientes**: con cero coincidencias por términos, el bloque de decisiones suma los títulos de las
+    `CONTEXT_DECISIONS_RECENT` (3) más recientes (`decisions.recent`, `user_block(recent_titles=…)`); Minga recibe en
+    cada turno un bloque solo con esos títulos (`decisions.recent_block`).
+  - **Sin el anzuelo** (`LiveContext.agent_block`): al inyectar el contexto vivo se omite la sección "Memoria del
+    proyecto" (rutas a `session_log.md` / `decisions_log.md` que el agente no resuelve) y, si queda una línea
+    "(por definir)", se añade una línea diciendo que es la plantilla sin completar. `LiveContext.text`,
+    `user_block()` y la respuesta de "¿en qué quedamos?" no cambian.
+  - **Exclusión (no tocar sin medir)**: las corridas forzadas (`_run_forced`: `--agent`, bridge, evals con
+    `forced_agent`) siguen usando `_live_block()` y `_decisions_block(request)` tal cual, y las corridas por el
+    router con fuente `bridge` o `eval_quality` (`Orchestrator._personal_session`) también: la entrada de los evals
+    es la de 0.9.0. Sin punto de control, sin la sección "Memoria del proyecto" y sin plantilla, el mensaje es byte
+    a byte el de antes.
+  - Tests: `tests/test_checkpoint_031.py`, `tests/test_live_context.py`, `tests/test_minga_041.py`.
 - `minka stats [--day|--month] [--project] [--agent] [--source]`: tokens, cache, costo,
   rutas del router, cierres recortados, citas no encontradas y `prompt_hash` (línea base:
   sha256 de prompts + tools + MODELS; si aparece más de uno en el rango, las

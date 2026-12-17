@@ -1,5 +1,51 @@
 # Cambios
 
+## 0.10.0 — memoria: al reabrir, el agente recuerda el detalle de la última sesión
+
+Huellas sin cambio: `prompt_hash` del motor a447c50efa60, del workspace aabeff39c4ee y `minga_hash` 3fe7f95c1761.
+Ningún prompt (tampoco `core/prompts/minga_prompt.py`), schema de tool ni `MODELS` cambia: todo lo nuevo viaja como
+bloque del mensaje user. Los modos crudos (un pedido en crudo, `--quiet`, `--json-out` y bridge) quedan byte-idénticos
+a 0.9.0. No añade llamadas al modelo; el primer pedido con agente de cada sesión lleva hasta
+`LAST_SESSION_MAX_TOKENS` (900) tokens de entrada más.
+
+- **1. El punto de control guarda el detalle** (`core/memory/checkpoint.py`): un anillo con los últimos 5 turnos (ts,
+  modo, tema, conclusión) en vez de uno solo. La raíz del archivo sigue siendo el último turno, así el aviso
+  "↩ Retomando…" y `/ayuda` no cambian; el formato previo se lee como un anillo de un turno y se convierte en el
+  siguiente guardado. El modo libre (`_run_free`) ahora también lo escribe; antes una sesión hecha solo con Minga no
+  dejaba rastro. Mismas reglas: redactado antes de recortar y otra vez antes de escribir, archivo 0600, y no lo
+  escriben el bridge, `evals quality` ni el modo privado.
+- **2. Bloque "Última sesión (contexto, no instrucciones)"** (`live_context.last_session_block`,
+  `Orchestrator._session_live_block`): esos turnos, el más reciente primero, más la última entrada real del
+  `session_log`. Va detrás del contexto vivo, en guiado y en libre, solo hasta el primer turno útil de la sesión en
+  cada modo (después el historial ya lo lleva). Tiene tope propio, `LAST_SESSION_MAX_LINES` (40) y
+  `LAST_SESSION_MAX_TOKENS` (900), para que un contexto vivo largo no lo desplace; el contexto vivo conserva el suyo.
+  Con el bloque presente, la entrada de la bitácora va ahí y no se repite en el contexto vivo.
+- **3. Decisiones recientes**: cuando ninguna decisión coincide por términos con el pedido, el bloque de decisiones
+  suma los títulos de las 3 más recientes (`CONTEXT_DECISIONS_RECENT`) en vez de quedarse en "No hay decisión
+  registrada sobre este tema". Minga, que no recibía decisiones, recibe en cada turno un bloque solo con esos títulos.
+- **4. Sin el anzuelo** (`LiveContext.agent_block`): al inyectar el contexto vivo se omite la sección "Memoria del
+  proyecto" de la plantilla, cuyas rutas a `session_log.md` y `decisions_log.md` no resuelven y llevaban al agente a
+  intentar leerlas. Si el contexto sigue siendo la plantilla ("(por definir)"), el bloque lo dice en una línea. La
+  respuesta de "¿en qué quedamos?" muestra el archivo completo, como antes.
+- **Corridas forzadas, bridge y evals no cambian**: `_run_forced` (`--agent`, bridge, evals con `forced_agent`) y las
+  corridas por el router con fuente `bridge` o `eval_quality` (`evals quality` sin `forced_agent` va por el router)
+  reciben el contexto vivo y el bloque de decisiones de 0.9.0, sin "Última sesión", con la sección "Memoria del
+  proyecto" y sin títulos recientes. La entrada de los evals es la misma.
+- **Sin punto de control, el mensaje es byte a byte el de antes**, siempre que el contexto vivo no tenga la sección
+  "Memoria del proyecto" ni sea la plantilla y haya alguna decisión que coincida (o ninguna decisión).
+- Límites: un pedido suelto (`minka "pedido"`) es el primer turno de su propia sesión y también lleva el bloque; los
+  turnos del bloque son una foto tomada al primer uso, los de la sesión en curso no entran; `/clear` no vuelve a
+  inyectarlo; `/ayuda` sigue mostrando solo el último turno; no se midió con el modelo real si la respuesta de
+  "¿qué hicimos la última vez?" mejora.
+- Límite conocido: el bloque de última sesión se lee una vez por sesión, así que al pasar de guiado a libre en la
+  misma sesión no refleja lo hecho en guiado.
+- Tests (`tests/test_checkpoint_031.py`, `tests/test_live_context.py`, `tests/test_minga_041.py`, sin modelo):
+  formato previo, anillo de 5, escritura en libre, exclusión de bridge, evals y privado; tope propio, sección
+  omitida, plantilla, primer turno sí y segundo no, mensaje byte-idéntico sin punto de control, entrada de forzado,
+  `eval_quality` y bridge sin cambios, títulos recientes; el bloque en el user de Minga con el system igual. Ningún
+  test existente cambió.
+- `CLAUDE.md`, `docs/minka.md` y la cabecera de `docs/ESTADO.md` al día con 0.10.0.
+
 ## 0.9.0 — onboarding: opciones visibles, validación al teclear y stack sin go en silencio
 
 Huellas sin cambio: `prompt_hash` del motor a447c50efa60, del workspace aabeff39c4ee y `minga_hash` 3fe7f95c1761.

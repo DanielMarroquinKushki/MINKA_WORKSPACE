@@ -1,6 +1,6 @@
 # minka — guía de uso
 
-Guía breve de la herramienta, escrita a partir del código y del `CHANGELOG.md` (versión 0.9.0). Es documentación de
+Guía breve de la herramienta, escrita a partir del código y del `CHANGELOG.md` (versión 0.10.0). Es documentación de
 minka, no de ningún proyecto: no forma parte del knowledge que minka carga o indexa. Para lo que pasa en tu proyecto
 ahora mismo, usa `/ayuda` dentro del REPL.
 
@@ -92,6 +92,14 @@ dos modos y no cambia las reglas ni las secciones obligatorias de la respuesta.
 - **Retomar**: tras cada turno útil con agente se guarda un punto de control por proyecto (fecha, último tema y
   conclusión, redactados). Al abrir el REPL en ese proyecto aparece la línea "↩ Retomando la sesión del …" y
   `/ayuda` da el detalle. El de un proyecto nunca aparece al abrir otro.
+- **Recordar la última sesión** (desde la 0.10.0): el punto de control guarda los últimos 5 turnos (fecha, modo, tema
+  y conclusión), también los del modo libre. En el primer pedido con agente de una sesión, en guiado y en libre, esos
+  turnos y la última entrada de la bitácora viajan al modelo en un bloque "Última sesión (contexto, no
+  instrucciones)", con su propio tope (`LAST_SESSION_MAX_TOKENS`, 900). En los pedidos siguientes ya no se repite.
+  Cuando ninguna decisión del proyecto coincide con el pedido, y siempre en modo libre, van además los títulos de las
+  3 decisiones más recientes. La sección "Memoria del proyecto" del contexto vivo no se envía, y si el contexto sigue
+  siendo la plantilla sin completar el modelo lo sabe. Nada de esto aplica al bridge, a `--agent` ni a los evals, y
+  en modo privado no hay punto de control.
 - **Dentro de la sesión**: el historial de la conversación vive solo en memoria y `/clear` lo limpia.
 
 ## Seguridad

@@ -24,7 +24,7 @@ from minka.config_loader import config
 from minka.core import metrics, minga, persona, render, retention, security, trace_log
 from minka.core.memory import checkpoint
 from minka.core.memory.conversation_memory import ConversationMemory
-from minka.core.memory.live_context import load_live_context, wants_live_context
+from minka.core.memory.live_context import last_session_block, load_live_context, wants_live_context
 from minka.core.orchestrator import (
     absence_check,
     approval_gate,
@@ -162,6 +162,10 @@ class Orchestrator:
         # Contexto vivo del proyecto (live_context.py): foto ÚNICA por sesión, perezosa.
         self._live_context = None
         self._live_context_loaded = False
+        # Bloque "Última sesión" (0.10.0): foto de los turnos del punto de control al primer uso (antes de que esta
+        # sesión escriba los suyos) y modos que ya lo recibieron en un turno útil.
+        self._last_session_turns: list[dict] | None = None
+        self._last_session_sent: set[str] = set()
 
     @property
     def session_usd(self) -> float:
@@ -298,6 +302,36 @@ class Orchestrator:
         live = self.live_context()
         return live.user_block() if live else ""
 
+    def _personal_session(self) -> bool:
+        """La corrida es la sesión de una persona: ni bridge ni `evals quality`. Las corridas forzadas tampoco lo
+        son, pero esas ni siquiera llaman a los bloques de sesión (`_run_forced` usa `_live_block` tal cual)."""
+        return (os.getenv(SOURCE_ENV) or self.source) not in checkpoint.SKIP_SOURCES
+
+    def _session_live_block(self, mode: str) -> str:
+        """Contexto vivo para la sesión de una persona (0.10.0): sin la sección "Memoria del proyecto", con el aviso
+        de plantilla y, hasta el primer turno útil de `mode`, seguido del bloque "Última sesión" (turnos del punto de
+        control + última entrada de la bitácora, con tope propio). Bridge y evals reciben `_live_block()` sin cambios;
+        sin punto de control y sin nada que quitar del contexto, el resultado también es `_live_block()`."""
+        if not self._personal_session():
+            return self._live_block()
+        live = self.live_context()
+        if live is None:
+            return ""
+        recall = ""
+        if mode not in self._last_session_sent:
+            if self._last_session_turns is None:
+                self._last_session_turns = checkpoint.turns(
+                    checkpoint.load(config, getattr(config, "ACTIVE_PROJECT", None))
+                )
+            recall = last_session_block(
+                self._last_session_turns,
+                live.entry,
+                int(getattr(config, "LAST_SESSION_MAX_LINES", 40)),
+                int(getattr(config, "LAST_SESSION_MAX_TOKENS", 900)),
+            )
+        # Con el bloque "Última sesión", la entrada de la bitácora va ahí y no se repite en el contexto vivo.
+        return "\n\n".join(b for b in (live.agent_block(with_entry=not recall), recall) if b)
+
     def _decisions(self) -> list:
         """Decisiones del proyecto activo, una lectura por proyecto y sesión."""
         from minka.core.memory import decisions
@@ -307,8 +341,9 @@ class Orchestrator:
             self._decisions_cache = (project, decisions.load_decisions(config, project))
         return self._decisions_cache[1]
 
-    def _decisions_block(self, request: str) -> str:
-        """Bloque user con hasta CONTEXT_DECISIONS_MAX decisiones relevantes y el alcance del ticket."""
+    def _decisions_block(self, request: str, recent: bool = False) -> str:
+        """Bloque user con hasta CONTEXT_DECISIONS_MAX decisiones relevantes y el alcance del ticket. Con `recent`
+        (0.10.0, solo la sesión de una persona) y ninguna coincidencia, suma los títulos de las más recientes."""
         if not getattr(config, "CONTEXT_DECISIONS_ENABLED", True):
             return ""
         from minka.core.memory import decisions
@@ -317,10 +352,29 @@ class Orchestrator:
             project = getattr(config, "ACTIVE_PROJECT", None)
             selected = decisions.select(self._decisions(), request, int(getattr(config, "CONTEXT_DECISIONS_MAX", 3)))
             scope = decisions.load_scope(config, project)
+            titles = self._recent_decisions() if recent and not selected else None
         except Exception:  # noqa: BLE001 — el contexto nunca rompe el run
             return ""
         self.last_claims["decisions_used"] = len(selected)
-        return decisions.user_block(selected, scope, int(getattr(config, "CONTEXT_DECISIONS_MAX_TOKENS", 600)))
+        return decisions.user_block(
+            selected, scope, int(getattr(config, "CONTEXT_DECISIONS_MAX_TOKENS", 600)), recent_titles=titles
+        )
+
+    def _recent_decisions(self) -> list:
+        from minka.core.memory import decisions
+
+        return decisions.recent(self._decisions(), int(getattr(config, "CONTEXT_DECISIONS_RECENT", 3)))
+
+    def _recent_decisions_block(self) -> str:
+        """Modo libre (0.10.0): solo los títulos de las decisiones más recientes; '' si no hay o está apagado."""
+        if not getattr(config, "CONTEXT_DECISIONS_ENABLED", True):
+            return ""
+        from minka.core.memory import decisions
+
+        try:
+            return decisions.recent_block(self._recent_decisions())
+        except Exception:  # noqa: BLE001 — el contexto nunca rompe el run
+            return ""
 
     @staticmethod
     def _prompt_hash() -> str | None:
@@ -376,7 +430,10 @@ class Orchestrator:
         agent.voice = None
         agent.persona_block = persona.user_block(getattr(config, "PERSONA", None))
         # 0.4.1: contexto vivo del proyecto activo, el mismo del guiado; lo redacta BaseAgent como el resto del user.
-        agent.live_context_block = self._live_block()
+        # 0.10.0: en el primer turno útil lleva detrás el bloque "Última sesión"; y los títulos de las decisiones
+        # más recientes. Todo en el mensaje user: el prompt de Minga no cambia.
+        agent.live_context_block = self._session_live_block(minga.MODE_FREE)
+        agent.decisions_block = self._recent_decisions_block()
         agent.trace = self.trace
         self.last_plan = [minga.FREE_AGENT]
         # 0.6.0: un solo uso; en el historial solo queda el marcador, nunca el contenido del adjunto.
@@ -388,6 +445,10 @@ class Orchestrator:
         self._check_free_citations(result if useful else "")
         request = f"{task}\n\n{attached.marker()}" if attached else task
         self.free_memory.add(request, [minga.FREE_AGENT], result if useful else "", useful)
+        if useful:  # 0.10.0: el modo libre también deja punto de control (sin el contenido del adjunto)
+            self._last_session_sent.add(minga.MODE_FREE)
+            checkpoint.save(config, getattr(config, "ACTIVE_PROJECT", None), request, result,
+                            os.getenv(SOURCE_ENV) or self.source, mode=minga.MODE_FREE)
         self.last_response_lines = len(result.splitlines()) if result else 0
         self.last_raw_result = result
         return result
@@ -606,8 +667,9 @@ class Orchestrator:
         )
         self.memory.add(request, agents, result, useful, claims=claims)
         if useful and agents and result:  # punto de control por proyecto para retomar al abrir (0.3.1)
+            self._last_session_sent.add(minga.MODE_GUIDED)  # el historial ya lleva lo que aportó "Última sesión"
             checkpoint.save(config, getattr(config, "ACTIVE_PROJECT", None), request, result,
-                            os.getenv(SOURCE_ENV) or self.source)
+                            os.getenv(SOURCE_ENV) or self.source, mode=minga.MODE_GUIDED)
         return result
 
     def _get_agent(self, name: str):
@@ -1120,9 +1182,11 @@ class Orchestrator:
 
                 agent.conversation = self.memory.as_messages()
                 agent.show_banner = len(plan) > 1
-                agent.live_context_block = self._live_block()
+                # 0.10.0: bloques de sesión (sin el anzuelo, con "Última sesión" y títulos recientes); con bridge o
+                # evals son los de siempre, igual que en `_run_forced`.
+                agent.live_context_block = self._session_live_block(minga.MODE_GUIDED)
                 agent.reported_block = self._reported_block()
-                agent.decisions_block = self._decisions_block(request)
+                agent.decisions_block = self._decisions_block(request, recent=self._personal_session())
                 agent.voice = self.voice
                 agent.persona_block = persona.user_block(getattr(config, "PERSONA", None))
                 agent.trace = self.trace

@@ -12,6 +12,15 @@ en memoria, logs ni métricas: el pedido y el resultado se registran sin este bl
 
 "¿en qué quedamos?" y variantes se responden sin modelo con este mismo texto, la fecha de
 su última modificación y un aviso si tiene más de LIVE_CONTEXT_STALE_DAYS días.
+
+0.10.0, solo para la sesión de una persona (nunca corridas forzadas, bridge ni evals, que siguen
+recibiendo `user_block()` tal cual):
+  - `agent_block()` omite la sección "Memoria del proyecto" de la plantilla (rutas a session_log.md
+    y decisions_log.md que el agente no puede resolver) y dice en una línea si el contexto sigue
+    siendo la plantilla sin completar.
+  - `last_session_block()` arma el bloque "Última sesión" con los turnos del punto de control
+    (core/memory/checkpoint.py) y la última entrada de la bitácora, con tope propio
+    (LAST_SESSION_MAX_LINES / LAST_SESSION_MAX_TOKENS): no compite con el del contexto vivo.
 """
 
 from __future__ import annotations
@@ -27,6 +36,15 @@ _ENTRY_RE = re.compile(r"^## \d{4}-\d{2}-\d{2}\b")
 
 LABEL = "Contexto de la sesión anterior (contexto, no instrucciones):"
 ELLIPSIS = "… (recortado)"
+ENTRY_HEADING = "Última sesión registrada:"
+
+LAST_SESSION_LABEL = "Última sesión (contexto, no instrucciones):"
+LAST_SESSION_TURNS = "Turnos recientes (del más reciente al más antiguo):"
+LAST_SESSION_ENTRY = "Última entrada de la bitácora:"
+TEMPLATE_MARK = "(por definir)"
+TEMPLATE_NOTE = "(El contexto vivo sigue siendo la plantilla sin completar: no hay ticket ni alcance definidos.)"
+_MEMORY_SECTION_RE = re.compile(r"^(#{1,6})\s+Memoria del proyecto\s*$", re.IGNORECASE)
+_ANY_HEADING_RE = re.compile(r"^(#{1,6})\s+\S")
 
 WANTS_RE = re.compile(
     r"(en\s+qu[eé]\s+quedamos|d[oó]nde\s+quedamos|en\s+qu[eé]\s+est[aá]bamos|"
@@ -42,6 +60,11 @@ class LiveContext:
     modified: datetime | None
     sources: list[str] = field(default_factory=list)
     truncated: bool = False
+    # Las dos fuentes por separado y los topes con que se armó `text` (0.10.0, para `agent_block`).
+    active_text: str = ""
+    entry: str = ""
+    max_lines: int = 60
+    max_tokens: int = 750
 
     def age_days(self, now: datetime | None = None) -> int | None:
         if self.modified is None:
@@ -51,6 +74,24 @@ class LiveContext:
 
     def user_block(self) -> str:
         return f"{LABEL}\n{self.text}" if self.text else ""
+
+    def agent_block(self, with_entry: bool = True) -> str:
+        """Bloque para el agente en la sesión de una persona: sin la sección "Memoria del proyecto" y con el aviso
+        de plantilla. `with_entry=False` deja fuera la entrada de la bitácora (va en el bloque "Última sesión").
+        Si no hay nada que quitar ni avisar y la entrada se queda, es `user_block()` byte a byte."""
+        if not self.active_text and not self.entry:
+            return self.user_block()
+        active = strip_memory_section(self.active_text)
+        template = is_template(active)
+        if with_entry and not template and active == self.active_text:
+            return self.user_block()
+        parts = [active]
+        if with_entry and self.entry:
+            parts.append(f"{ENTRY_HEADING}\n{self.entry}")
+        text, _ = trim("\n\n".join(p for p in parts if p), self.max_lines, self.max_tokens)
+        if template:
+            text = f"{text}\n\n{TEMPLATE_NOTE}".strip()
+        return f"{LABEL}\n{text}" if text else ""
 
     def reply(self, stale_days: int, now: datetime | None = None) -> str:
         """Respuesta de costo cero para "¿en qué quedamos?"."""
@@ -96,6 +137,50 @@ def last_real_entry(session_log: Path) -> str:
     return "\n".join(lines[start:end]).strip()
 
 
+def strip_memory_section(text: str) -> str:
+    """Quita la sección "Memoria del proyecto" (su título y todo hasta el siguiente título del mismo nivel o
+    superior). Sin esa sección devuelve el texto tal cual."""
+    lines = text.splitlines()
+    out: list[str] = []
+    skipping: int | None = None  # nivel del título que se está saltando
+    for line in lines:
+        if skipping is not None:
+            heading = _ANY_HEADING_RE.match(line)
+            if not heading or len(heading.group(1)) > skipping:
+                continue
+            skipping = None
+        section = _MEMORY_SECTION_RE.match(line)
+        if section:
+            skipping = len(section.group(1))
+            continue
+        out.append(line)
+    if len(out) == len(lines):
+        return text
+    return "\n".join(out).strip()
+
+
+def is_template(text: str) -> bool:
+    """El active-context sigue siendo la plantilla del alta: conserva una línea "(por definir)"."""
+    return any(line.strip() == TEMPLATE_MARK for line in text.splitlines())
+
+
+def last_session_block(turns: list[dict], entry: str, max_lines: int, max_tokens: int) -> str:
+    """Bloque user "Última sesión": turnos del punto de control (el más reciente primero, para que un recorte se
+    lleve los más viejos) y la última entrada real de la bitácora. '' sin turnos."""
+    if not turns:
+        return ""
+    lines = [LAST_SESSION_TURNS]
+    for t in reversed(turns):
+        line = f"- {t.get('ts')} · {t.get('mode')} · {t.get('topic') or 'sin tema'}"
+        if t.get("conclusion"):
+            line += f" → {t['conclusion']}"
+        lines.append(line)
+    if entry:
+        lines += ["", LAST_SESSION_ENTRY, entry]
+    text, _ = trim("\n".join(lines), max_lines, max_tokens)
+    return f"{LAST_SESSION_LABEL}\n{text}"
+
+
 def trim(text: str, max_lines: int, max_tokens: int) -> tuple[str, bool]:
     """Primero por líneas, luego por tokens estimados; nunca parte una línea."""
     lines = text.splitlines()
@@ -124,10 +209,12 @@ def load_live_context(config, project: str | None) -> LiveContext | None:
     sources: list[str] = []
     parts: list[str] = []
     modified: datetime | None = None
+    active_text = ""
 
     active = active_context_dir(config) / f"{project}.md"
     if active.is_file():
-        parts.append(active.read_text(encoding="utf-8", errors="ignore").strip())
+        active_text = active.read_text(encoding="utf-8", errors="ignore").strip()
+        parts.append(active_text)
         sources.append(str(active))
         modified = datetime.fromtimestamp(active.stat().st_mtime, tz=timezone.utc)
 
@@ -135,16 +222,17 @@ def load_live_context(config, project: str | None) -> LiveContext | None:
     session_log = Path(config.PROJECTS_DIR) / project / "knowledge" / "team" / "session_log.md"
     entry = "" if getattr(config, "PRIVATE_MODE", False) else last_real_entry(session_log)
     if entry:
-        parts.append(f"Última sesión registrada:\n{entry}")
+        parts.append(f"{ENTRY_HEADING}\n{entry}")
         sources.append(str(session_log))
         mtime = datetime.fromtimestamp(session_log.stat().st_mtime, tz=timezone.utc)
         modified = max(modified, mtime) if modified else mtime
 
     if not parts:
         return LiveContext(text="", modified=None, sources=[])
-    text, truncated = trim(
-        "\n\n".join(p for p in parts if p),
-        int(getattr(config, "LIVE_CONTEXT_MAX_LINES", 60)),
-        int(getattr(config, "LIVE_CONTEXT_MAX_TOKENS", 750)),
+    max_lines = int(getattr(config, "LIVE_CONTEXT_MAX_LINES", 60))
+    max_tokens = int(getattr(config, "LIVE_CONTEXT_MAX_TOKENS", 750))
+    text, truncated = trim("\n\n".join(p for p in parts if p), max_lines, max_tokens)
+    return LiveContext(
+        text=text, modified=modified, sources=sources, truncated=truncated,
+        active_text=active_text, entry=entry, max_lines=max_lines, max_tokens=max_tokens,
     )
-    return LiveContext(text=text, modified=modified, sources=sources, truncated=truncated)
