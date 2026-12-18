@@ -33,7 +33,7 @@ pipes) la salida de "no hay proyecto activo" no cambia.
 - Tests (sin modelo): guía con y sin `config_local.py`, salida sin TTY igual a la de un workspace con proyectos, guía
   con TTY simulado; `DEFAULT_PROJECT` inexistente en `load_config` y en el CLI por subproceso (sin traceback); alias
   `minka new` con los mismos argumentos y la misma salida que `--new-project`. Ningún test existente cambió.
-- `CLAUDE.md` y `docs/minka.md` al día con 0.10.1.
+- `CLAUDE.md`, `docs/minka.md` y la cabecera de `docs/ESTADO.md` al día con 0.10.1.
 
 ## 0.10.0 — memoria: al reabrir, el agente recuerda el detalle de la última sesión
 
