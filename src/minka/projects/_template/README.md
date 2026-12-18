@@ -11,17 +11,18 @@ Al terminar tendrás el agente funcionando con tus repos.
 ## Camino rápido (recomendado)
 
 ```bash
-python main.py --new-project [mi-proyecto]
+minka new [mi-proyecto]        # alias: minka --new-project [mi-proyecto]
 ```
 
-Hace automáticamente los pasos 1-3: copia la plantilla, renombra los `.example`
-(config, session_log, decisions_log) y crea `<DATA_DIR>/active-context/[mi-proyecto].md`.
-Te pregunta el `CORE_MODULE_NAME`.
+Hace automáticamente los pasos 1-3 y el 6: copia la plantilla, renombra los `.example`
+(config, session_log, decisions_log), crea `<DATA_DIR>/active-context/[mi-proyecto].md` y
+escribe `REPOS`, `STACK` y `COMPLIANCE` en el `config.py` del proyecto. Pregunta los repos
+(alias y ruta), el stack, si aplica PCI-DSS y si se activa la búsqueda semántica; con
+`--repo alias=ruta`, `--stack` y `--yes` no pregunta. Al final corre `minka doctor`.
 
-Solo te quedan los pasos específicos de tu máquina:
-- **Paso 2** — completar el resto de `config.py` (PR_CHECKLIST, AGENT_KNOWLEDGE, AGENT_TOOLS).
+Solo te queda:
+- **Paso 2** — completar el resto de `config.py` (CORE_MODULE_NAME, PR_CHECKLIST, AGENT_KNOWLEDGE, AGENT_TOOLS).
 - **Paso 5** — crear el knowledge base del proyecto.
-- **Paso 6** — `REPOS` en `<DATA_DIR>/config_local.py`.
 
 Los pasos de abajo quedan como referencia detallada.
 
@@ -90,30 +91,33 @@ knowledge/
 └── team/         ← convenciones y decisiones de tu equipo
 ```
 
-Para generar `extracted/` automáticamente:
+Para generar un borrador de `extracted/` sin modelo (citas verificadas, no sobrescribe):
 ```
-python main.py --project [mi-proyecto]
-> analiza la arquitectura completa del proyecto y
-  genera el knowledge base en knowledge/extracted/
+minka knowledge init --project [mi-proyecto]            # muestra el borrador y el diff
+minka knowledge init --project [mi-proyecto] --apply    # lo copia a knowledge/extracted/
 ```
 
 ## Paso 6 — Agrega las rutas de tus repos
 
-En `<DATA_DIR>/config_local.py`:
+En el `config.py` del proyecto (`minka new` ya lo deja escrito):
 ```python
 REPOS = {
-    "repo1": "/ruta/absoluta/al/repo1",
+    "repo1": "repo1",   # relativa a REPOS_ROOT; una ruta absoluta se usa tal cual
 }
 ```
 
-Arranca: `python main.py --project [mi-proyecto]`.
+Lo propio de tu máquina va en `<DATA_DIR>/config_local.py`: `REPOS_ROOT` (la carpeta donde
+clonas los repos) y, si un repo vive en otro lado, `REPOS_OVERRIDES = {"repo1": "/otra/ruta"}`.
+
+Arranca: `minka --project [mi-proyecto]` (dentro de un repo del proyecto basta `minka`).
 
 ---
 
 ## Notas
 
-- `REPOS` va en `<DATA_DIR>/config_local.py` (rutas de TU máquina), no en el
-  config del proyecto.
+- `REPOS` va en el `config.py` del proyecto (alias y rutas relativas, iguales para todo
+  el equipo); las rutas de TU máquina (`REPOS_ROOT`, `REPOS_OVERRIDES`) van en
+  `<DATA_DIR>/config_local.py`.
 - Los `.md` genéricos del motor (go_best_practices,
   hexagonal_architecture, design_patterns, code_review_checklist) se
   cargan automáticamente por fallback — no los copies al proyecto.

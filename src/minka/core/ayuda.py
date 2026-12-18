@@ -23,7 +23,10 @@ HEADING_RE = re.compile(r"^##\s+(.+?)\s*#*\s*$")
 TICKET_RE = re.compile(r"\*?\s*Ticket:\s*([^*\n—]+)")
 ENTRY_DATE_RE = re.compile(r"^## (\d{4}-\d{2}-\d{2})")
 NEXT_STEP_MAX_LINES = 8
-NO_PROJECT = f"No hay proyecto activo: `{APP_NAME} --project <nombre>` o DEFAULT_PROJECT en config_local.py."
+NO_PROJECT = (
+    f"No hay proyecto activo: `{APP_NAME} --project <nombre>` o DEFAULT_PROJECT en config_local.py. "
+    f"Para crear uno: `{APP_NAME} new <nombre>` (o `--new-project`)."
+)
 # Encabezados que no sirven para una pregunta sugerida: se salta al siguiente.
 GENERIC_HEADINGS = frozenset({"vista general", "resumen", "introducción", "introduccion", "overview", "índice", "indice", "contenido"})
 

@@ -15,7 +15,7 @@ Uso:
     minka init                 # onboarding guiado: DATA_DIR, config_local.py, .env, REPOS y backend
     minka doctor               # diagnóstico local (Python, uv, SSO, REPOS, chromadb, proyecto)
     minka --init                       # solo copia las plantillas (sin preguntas)
-    minka --new-project mi-proyecto  # crea el esqueleto de un proyecto nuevo
+    minka new mi-proyecto      # crea un proyecto nuevo (alias: --new-project)
     minka knowledge check --project P  # verifica las citas archivo:línea del knowledge
     minka stats [--day YYYY-MM-DD | --month YYYY-MM] [--project P] [--agent A]
     minka stats --salud [--semana AAAA-MM-DD] [--crudo]  # salud por semana ISO; n siempre visible
@@ -651,6 +651,16 @@ def _print_header_nivel2() -> None:
     ))
 
 
+def _print_banner() -> None:
+    console.print(
+        Panel(
+            "[bold blue]dev-agent[/bold blue]\n"
+            "[dim]Sistema multi-agente para desarrollo asistido por IA[/dim]",
+            border_style="blue",
+        )
+    )
+
+
 def _is_tty() -> bool:
     """Hay un humano al otro lado (stdin y stdout son terminal)."""
     import sys
@@ -697,6 +707,9 @@ def _activate_project(
     if decision.error:
         if required:
             console.print(f"[red]{decision.error}[/red]")
+            if decision.guide and _is_tty():  # sin TTY la salida es la de siempre, byte a byte
+                for line in decision.guide:
+                    console.print(line, markup=False, highlight=False)
             raise typer.Exit(code=2)
         return None
     if decision.name and decision.name != getattr(config, "ACTIVE_PROJECT", None):
@@ -1340,13 +1353,7 @@ def main(
         and render.should_render(quiet=quiet, json_out=bool(json_out), plain=plain)
     )
     if not nivel2:
-        console.print(
-            Panel(
-                "[bold blue]dev-agent[/bold blue]\n"
-                "[dim]Sistema multi-agente para desarrollo asistido por IA[/dim]",
-                border_style="blue",
-            )
-        )
+        _print_banner()
 
     # Proyecto activo: --project > cwd > DEFAULT_PROJECT (core/project_resolver.py). Los
     # comandos de mantenimiento (--init, --new-project) no lo necesitan.
@@ -2608,6 +2615,30 @@ def init_cmd(
     if backend == "anthropic":
         console.print("[dim]Completa ANTHROPIC_API_KEY en .env (no se pide aquí).[/dim]")
     console.print("[dim]Siguiente: `minka doctor` y luego `minka --new-project <nombre>`.[/dim]")
+
+
+@app.command(
+    "new",
+    help="Crea un proyecto nuevo (igual que --new-project): pregunta repos, STACK y COMPLIANCE, corre el "
+    "doctor y sale. Con --repo/--stack/--yes no pregunta.",
+)
+def new_cmd(
+    name: str = typer.Argument(None, help="Nombre del proyecto en kebab-case (si falta, se pregunta)."),
+    stack: str = typer.Option(None, "--stack", help="go | python | node (default: detectado en los repos)."),
+    repo: list[str] = typer.Option(None, "--repo", help="alias=ruta del repo (repetible). La ruta debe existir."),
+    compliance: list[str] = typer.Option(None, "--compliance", help="Cumplimiento opcional, p. ej. pci (repetible)."),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Sin preguntas; usa flags y defaults."),
+    rag: bool = typer.Option(None, "--rag/--no-rag", help="Activa la búsqueda semántica (RAG_ENABLED). Default: sí."),
+):
+    _print_banner()
+    _new_project_flow(
+        name=(name or "").strip(),
+        stack=stack,
+        repo_flags=repo or [],
+        compliance_flags=compliance or [],
+        yes=yes,
+        rag=rag,
+    )
 
 
 @app.command("doctor", help="Diagnóstico local del entorno: Python, uv, sesión, REPOS, chromadb, proyecto.")

@@ -505,3 +505,34 @@ def test_validate_project_name():
     assert ps.validate_project_name("mi-proyecto") is None and ps.validate_project_name("a1") is None
     for bad in ("", "Mi Proyecto", "mi_proyecto", "-x", "x-", "x--y", "_template"):
         assert "Nombre inválido" in ps.validate_project_name(bad)
+
+
+def test_minka_new_es_alias_de_new_project(world, monkeypatch):
+    """0.10.1: `minka new` entra al mismo `_new_project_flow` con los mismos argumentos que --new-project."""
+    repo = f"app={world['repos']['svc-py']}"
+    llamadas: list[dict] = []
+    real = minka_main._new_project_flow
+    monkeypatch.setattr(minka_main, "_new_project_flow", lambda **kw: llamadas.append(kw))
+    cola = ["alias-a", "--repo", repo, "--stack", "python", "--compliance", "pci", "--yes", "--no-rag"]
+    viejo, nuevo = _run(["--new-project", *cola]), _run(["new", *cola])
+    assert viejo.exit_code == 0 and nuevo.exit_code == 0, nuevo.output
+    assert len(llamadas) == 2 and llamadas[0] == llamadas[1] and llamadas[0]["name"] == "alias-a"
+    assert nuevo.output == viejo.output and "dev-agent" in nuevo.output  # mismo banner
+    assert _run(["--new-project"]).exit_code == 0 and _run(["new"]).exit_code == 0
+    assert llamadas[2] == llamadas[3] and llamadas[3]["name"] == "" and llamadas[3]["rag"] is None
+
+    # De punta a punta con el flujo real: crea el proyecto y conserva los códigos de error.
+    monkeypatch.setattr(minka_main, "_new_project_flow", real)
+    result = _run(["new", "alias-b", "--repo", repo, "--compliance", "pci", "--yes"])
+    assert result.exit_code == 0, result.output
+    assert 'STACK = "python"' in _cfg(world, "alias-b") and 'COMPLIANCE = ["pci"]' in _cfg(world, "alias-b")
+    assert "✓ Repos" in result.output and "--index-repos --project alias-b" in result.output
+    assert _run(["new", "--yes"]).exit_code == 2  # nombre obligatorio con --yes
+    assert _run(["new", "alias-b", "--repo", repo, "--yes"]).exit_code == 1  # ya existe
+
+
+def test_minka_new_aparece_en_la_ayuda_y_es_comando_del_repl(world):
+    ayuda = _run(["--help"])
+    assert ayuda.exit_code == 0 and "new" in minka_main.cli_command_names()
+    assert any(line.split()[1:2] == ["new"] for line in ayuda.output.splitlines() if line.startswith("│"))
+    assert minka_main.is_shell_command("new") and not minka_main.is_shell_command("new endpoint para pagos")

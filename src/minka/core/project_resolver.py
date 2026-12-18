@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from minka import config_loader
-from minka._app import SOURCE_ENV
+from minka._app import APP_NAME, SOURCE_ENV
 
 ORIGIN_FLAG = "--project"
 ORIGIN_CWD = "cwd"
@@ -35,6 +35,7 @@ class Decision:
     candidates: list[str] = field(default_factory=list)  # >1 = empate sin resolver
     notices: list[str] = field(default_factory=list)  # configs rotos u otros avisos
     error: str | None = None  # mensaje para el usuario; exit 2
+    guide: list[str] = field(default_factory=list)  # primer arranque; quien llama la muestra solo en TTY
 
     @property
     def ambiguous(self) -> bool:
@@ -89,6 +90,23 @@ def reset_cache() -> None:
     _cache.clear()
 
 
+def first_run_guide(data_dir: Path, projects_dir: Path) -> list[str]:
+    """Pasos para quien todavía no tiene proyecto: sin config_local.py, `init` y `new`; con él pero sin
+    proyectos, solo `new`. Con algún proyecto creado no hay guía: el error ya dice cómo elegirlo."""
+    if projects_dir.is_dir() and any(
+        cfg.parent.name != "_template" for cfg in projects_dir.glob("*/config.py")
+    ):
+        return []
+    create = f"{APP_NAME} new <nombre>   crea tu primer proyecto (repos, stack y contexto)"
+    if (Path(data_dir) / "config_local.py").is_file():
+        return ["Todavía no hay ningún proyecto:", f"  {create}"]
+    return [
+        "Parece tu primera vez:",
+        f"  1) {APP_NAME} init             configuración personal (config_local.py, .env, backend)",
+        f"  2) {create}",
+    ]
+
+
 def decide(
     explicit: str | None,
     cwd: Path | None = None,
@@ -127,6 +145,7 @@ def decide(
         return Decision(name=default, origin=ORIGIN_DEFAULT, notices=notices)
     return Decision(
         notices=notices,
+        guide=first_run_guide(config_loader._base.DATA_DIR, projects_dir),
         error=(
             "No hay proyecto activo: no estás dentro de un repo de ningún proyecto y config_local.py "
             "no define DEFAULT_PROJECT. Usa `--project <nombre>` o crea uno con `--new-project`."

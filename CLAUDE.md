@@ -15,7 +15,7 @@ Backend y perfil AWS se configuran en `<DATA_DIR>/config_local.py` o en
 **Proyectos (Arnés Global):**
 - `minka` → usa `DEFAULT_PROJECT` de `<DATA_DIR>/config_local.py`
 - `minka --project <nombre>` → cambia de proyecto
-- Proyecto nuevo: `minka --new-project <nombre>` (ver `projects/_template/README.md`
+- Proyecto nuevo: `minka new <nombre>` (alias de `--new-project`; ver `projects/_template/README.md`
   y `docs/ONBOARDING.md`)
 - Onboarding y diagnóstico: `minka init` (guiado, nunca sobrescribe) y `minka doctor`
   (✓/✗: Python, uv, sesión, REPOS, chromadb, proyecto, contexto vivo)
@@ -156,6 +156,24 @@ Backend y perfil AWS se configuran en `<DATA_DIR>/config_local.py` o en
     es la de 0.9.0. Sin punto de control, sin la sección "Memoria del proyecto" y sin plantilla, el mensaje es byte
     a byte el de antes.
   - Tests: `tests/test_checkpoint_031.py`, `tests/test_live_context.py`, `tests/test_minga_041.py`.
+- **0.10.1 (onboarding: descubribilidad y primer arranque)**: solo UX de arranque, ayuda y docs; ningún prompt,
+  schema ni `MODELS` cambia, así que las huellas (aabeff39c4ee / a447c50efa60, Minga 3fe7f95c1761) y los modos
+  crudos quedan intactos.
+  - **Guía de primer arranque, solo en TTY** (`project_resolver.first_run_guide`, `Decision.guide`): cuando no hay
+    proyecto resoluble y tampoco ningún proyecto creado, bajo el error de siempre salen los pasos (`minka init` y
+    `minka new` sin `config_local.py`; solo `minka new` con él). La imprime `main._activate_project` únicamente si
+    `_is_tty()`: sin TTY la salida es byte a byte la de 0.10.0. El texto de `Decision.error` no cambió.
+  - **`minka new`** (`main.new_cmd`): subcomando que llama al mismo `_new_project_flow` que `--new-project`, para que
+    el alta aparezca en `minka --help`. El panel "dev-agent" vive en `main._print_banner()` y lo usan los dos. Al ser
+    subcomando, la línea `new` sola en el REPL cuenta como comando de la shell (`is_shell_command`).
+  - **`DEFAULT_PROJECT` inexistente** (`config_loader.load_config`): la carga al importar usa
+    `tolerate_missing_default=True` y sigue sin proyecto, de modo que `--help`, `init`, `new` y `stats` arrancan; al
+    pedir ese proyecto, `load_config` lanza `FileNotFoundError` con "DEFAULT_PROJECT='X' no existe…" y
+    `_activate_project` lo imprime y sale con 2. Antes era un traceback al importar, en cualquier comando.
+  - Docs: "Primeros pasos" vive en `docs/ONBOARDING.md`; `docs/minka.md` no crece (tope de 120 líneas en
+    `tests/test_autodescripcion_084.py`) y solo menciona `minka new` en "Crear un proyecto".
+  - `ayuda.NO_PROJECT` menciona `minka new`. Tests: `tests/test_project_resolver.py`, `tests/test_config_local.py`,
+    `tests/test_new_project.py`.
 - `minka stats [--day|--month] [--project] [--agent] [--source]`: tokens, cache, costo,
   rutas del router, cierres recortados, citas no encontradas y `prompt_hash` (línea base:
   sha256 de prompts + tools + MODELS; si aparece más de uno en el rango, las

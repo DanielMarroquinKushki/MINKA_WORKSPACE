@@ -1,5 +1,40 @@
 # Cambios
 
+## 0.10.1 — onboarding: descubribilidad y primer arranque
+
+Huellas sin cambio: `prompt_hash` del motor a447c50efa60, del workspace aabeff39c4ee y `minga_hash` 3fe7f95c1761.
+Ningún prompt, schema de tool ni `MODELS` cambia. Los modos crudos (un pedido en crudo, `--quiet`, `--json-out` y
+bridge) quedan byte-idénticos a 0.10.0. La guía de primer arranque es solo-TTY: sin TTY (bridge, scripts, evals,
+pipes) la salida de "no hay proyecto activo" no cambia.
+
+- **Guía de primer arranque, solo en terminal** (`project_resolver.first_run_guide`, `main._activate_project`): cuando
+  no hay proyecto resoluble y todavía no existe ninguno, bajo el error de siempre aparecen los pasos. Sin
+  `config_local.py`: "Parece tu primera vez: 1) minka init  2) minka new <nombre>"; con él pero sin proyectos, solo
+  `minka new`. Si ya hay proyectos no sale nada más: el error ya dice cómo elegir uno. El texto del error es el mismo.
+- **`minka new`**: subcomando alias de `--new-project`, con las mismas opciones (`--repo`, `--stack`, `--compliance`,
+  `--yes`, `--rag/--no-rag`); así el alta aparece en la lista de comandos de `minka --help`. Llama al mismo
+  `_new_project_flow`, sin lógica duplicada; `--new-project` sigue funcionando igual. En el REPL, la línea `new` sola
+  pasa a tratarse como comando de la shell, igual que `doctor` o `stats`.
+- **`/ayuda` sin proyecto** (`ayuda.NO_PROJECT`) menciona `minka new <nombre>` y `--new-project`.
+- **Corregido: `DEFAULT_PROJECT` inexistente ya no da traceback** (`config_loader.load_config`). El error ocurría al
+  importar la configuración, así que morían todos los comandos, también `--help`, `init` y `--new-project`. Ahora el
+  arranque sigue sin proyecto y los comandos que lo necesitan salen con 2 y "DEFAULT_PROJECT='X' no existe en
+  <projects>; usa `minka new X` o corrige config_local.py". Un `--project` inexistente que no es el default conserva
+  su mensaje. Este caso sí cambia sin TTY: donde había un traceback hay una línea y exit 2.
+- **Docs**: sección "Primeros pasos" en `docs/ONBOARDING.md` (crear con `minka new`, indexar, arrancar), no en
+  `docs/minka.md`, que tiene un tope de 120 líneas y solo suma la mención de `minka new` en "Crear un proyecto";
+  el recorrido "Usuario nuevo" usa `minka new` y la fila de REPOS de "Si algo falla" apunta al `config.py` del
+  proyecto; `projects/_template/README.md` ya no dice `python main.py --new-project` ni manda `REPOS` a `config_local.py`; el bloque "Usuario actual" de
+  `docs/ONBOARDING.md` describe el flujo real (`REPOS` en el `config.py` del proyecto, `REPOS_ROOT` y
+  `REPOS_OVERRIDES` en `config_local.py`).
+- Límites: los comandos que no resuelven proyecto (`stats`, `trace`) corren sin avisar del `DEFAULT_PROJECT` roto;
+  `minka doctor` sale con 2 y el mensaje en vez de listar sus chequeos; la guía en terminal real se probó simulando
+  el TTY en los tests, no con una terminal de verdad.
+- Tests (sin modelo): guía con y sin `config_local.py`, salida sin TTY igual a la de un workspace con proyectos, guía
+  con TTY simulado; `DEFAULT_PROJECT` inexistente en `load_config` y en el CLI por subproceso (sin traceback); alias
+  `minka new` con los mismos argumentos y la misma salida que `--new-project`. Ningún test existente cambió.
+- `CLAUDE.md` y `docs/minka.md` al día con 0.10.1.
+
 ## 0.10.0 — memoria: al reabrir, el agente recuerda el detalle de la última sesión
 
 Huellas sin cambio: `prompt_hash` del motor a447c50efa60, del workspace aabeff39c4ee y `minga_hash` 3fe7f95c1761.

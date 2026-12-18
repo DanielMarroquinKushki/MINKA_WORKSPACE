@@ -1,6 +1,6 @@
 # minka — guía de uso
 
-Guía breve de la herramienta, escrita a partir del código y del `CHANGELOG.md` (versión 0.10.0). Es documentación de
+Guía breve de la herramienta, escrita a partir del código y del `CHANGELOG.md` (versión 0.10.1). Es documentación de
 minka, no de ningún proyecto: no forma parte del knowledge que minka carga o indexa. Para lo que pasa en tu proyecto
 ahora mismo, usa `/ayuda` dentro del REPL.
 
@@ -13,7 +13,7 @@ responde con citas `archivo:línea` y comprueba esas citas contra los repos ante
 
 ## Crear un proyecto
 
-`minka --new-project <nombre>` pregunta los repos, el STACK, si aplica PCI-DSS y si se activa la búsqueda semántica, y
+`minka new <nombre>` (desde la 0.10.1; alias de `--new-project`) pregunta los repos, el STACK, si aplica PCI-DSS y si se activa la búsqueda semántica, y
 muestra las opciones de cada pregunta entre corchetes. Desde la 0.9.0 valida mientras escribes: un nombre que no es
 kebab-case o que ya existe se vuelve a pedir; un alias no puede ser una ruta, llevar espacios ni repetirse, y también
 se acepta `alias=ruta` en una línea; cada repo guardado se confirma con `✓ alias → ruta`. Una respuesta que no se

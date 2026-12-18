@@ -233,3 +233,70 @@ def test_doctor_muestra_el_origen(world, monkeypatch):
     assert "beta (por cwd)" in result.output
     result = _run(["doctor", "--project", "alpha"])
     assert "alpha (por --project)" in result.output
+
+
+# ---------------------------------------------------------------------------
+# Primer arranque (0.10.1): guía solo en TTY
+# ---------------------------------------------------------------------------
+
+
+def _sin_proyectos(world, tmp_path, con_config_local: bool):
+    """PROJECTS_DIR vacío (solo _template) y, si se pide, un config_local.py en DATA_DIR."""
+    vacio = tmp_path / "sin-proyectos"
+    (vacio / "_template").mkdir(parents=True)
+    (vacio / "_template" / "config.py").write_text("REPOS = {}\n", encoding="utf-8")
+    world["local"]["PROJECTS_DIR"] = str(vacio)
+    if con_config_local:
+        (tmp_path / "data" / "config_local.py").write_text("AUTONOMY_LEVEL = 3\n", encoding="utf-8")
+    pr.reset_cache()
+    return vacio
+
+
+def test_guia_de_primer_arranque(world, tmp_path):
+    data = tmp_path / "data"
+    assert pr.first_run_guide(data, world["projects"]) == []  # ya hay proyectos: el error basta
+    vacio = _sin_proyectos(world, tmp_path, con_config_local=False)
+    guia = pr.first_run_guide(data, vacio)
+    assert guia[0] == "Parece tu primera vez:" and len(guia) == 3
+    assert "1) minka init" in guia[1] and "2) minka new <nombre>" in guia[2]
+    (data / "config_local.py").write_text("AUTONOMY_LEVEL = 3\n", encoding="utf-8")
+    guia = pr.first_run_guide(data, vacio)
+    assert len(guia) == 2 and "minka new <nombre>" in guia[1] and "minka init" not in "\n".join(guia)
+    assert pr.first_run_guide(data, tmp_path / "no-existe")  # sin carpeta de proyectos también guía
+
+
+def test_decide_lleva_la_guia_solo_sin_proyecto(world, tmp_path):
+    con_proyectos = _decide(world, world["outside"])
+    assert con_proyectos.error and con_proyectos.guide == []
+    error_previo = con_proyectos.error
+    _sin_proyectos(world, tmp_path, con_config_local=False)
+    d = pr.decide(None, world["outside"], local_values=dict(world["local"]), bridge=False)
+    assert d.error == error_previo and d.guide and d.guide[0] == "Parece tu primera vez:"
+    assert pr.decide(None, world["outside"], local_values=dict(world["local"]), bridge=True).guide == []
+
+
+@pytest.mark.parametrize("con_config_local", [False, True])
+def test_cli_sin_tty_no_muestra_la_guia(world, cli, monkeypatch, tmp_path, con_config_local):
+    monkeypatch.chdir(world["outside"])
+    referencia = _run(["hola"])  # con proyectos: nunca hubo guía; es la salida de 0.10.0
+    _sin_proyectos(world, tmp_path, con_config_local)
+    result = _run(["hola"])  # CliRunner no es TTY
+    assert result.exit_code == 2
+    assert result.output == referencia.output
+    assert "primera vez" not in result.output and "minka new" not in result.output
+
+
+def test_cli_con_tty_muestra_la_guia(world, cli, monkeypatch, tmp_path):
+    monkeypatch.chdir(world["outside"])
+    monkeypatch.setattr(minka_main, "_is_tty", lambda: True)
+    con_proyectos = _run(["hola"])
+    assert con_proyectos.exit_code == 2 and "minka new" not in con_proyectos.output
+    _sin_proyectos(world, tmp_path, con_config_local=False)
+    result = _run(["hola"])
+    assert result.exit_code == 2 and "--new-project" in result.output
+    assert "Parece tu primera vez:" in result.output
+    assert "1) minka init" in result.output and "2) minka new <nombre>" in result.output
+    (tmp_path / "data" / "config_local.py").write_text("AUTONOMY_LEVEL = 3\n", encoding="utf-8")
+    result = _run(["hola"])
+    assert result.exit_code == 2 and "Todavía no hay ningún proyecto:" in result.output
+    assert "minka new <nombre>" in result.output and "minka init" not in result.output

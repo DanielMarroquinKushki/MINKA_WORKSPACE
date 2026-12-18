@@ -132,7 +132,12 @@ def resolve_repos(project_values: dict, local_values: dict) -> tuple[dict[str, s
     return resolved, source
 
 
-def load_config(project: str | None = None, projects_dir: Path | None = None) -> SimpleNamespace:
+def load_config(
+    project: str | None = None, projects_dir: Path | None = None, *, tolerate_missing_default: bool = False
+) -> SimpleNamespace:
+    """`tolerate_missing_default`: si DEFAULT_PROJECT apunta a un proyecto que no existe, carga sin
+    proyecto en vez de fallar. Solo lo usa la carga al importar, para que `--help`, `init` y `new`
+    arranquen; quien después pide ese proyecto recibe el FileNotFoundError con el mensaje claro."""
     values = _uppercase_vars(_base)
 
     # Overrides locales del dev (opcional, no versionado). Se leen primero
@@ -145,11 +150,22 @@ def load_config(project: str | None = None, projects_dir: Path | None = None) ->
     projects_dir = Path(projects_dir or local_values.get("PROJECTS_DIR", _base.PROJECTS_DIR))
 
     # Capa proyecto: explícito > DEFAULT_PROJECT local > ninguno (solo global).
+    default = local_values.get("DEFAULT_PROJECT")
     if project is None:
-        project = local_values.get("DEFAULT_PROJECT")
+        project = default
     project_values: dict = {}
     if project:
-        project_values = _load_project_vars(project, projects_dir)
+        try:
+            project_values = _load_project_vars(project, projects_dir)
+        except FileNotFoundError:
+            if project != default:
+                raise
+            if not tolerate_missing_default:
+                raise FileNotFoundError(
+                    f"DEFAULT_PROJECT='{project}' no existe en {projects_dir}; usa `{_base.APP_NAME} new {project}` "
+                    "o corrige config_local.py."
+                ) from None
+            project = None
         values.update(project_values)
 
     values.update(local_values)
@@ -185,7 +201,7 @@ def load_config(project: str | None = None, projects_dir: Path | None = None) ->
 
 
 # Objeto de configuración compartido por todo el sistema.
-config = load_config()
+config = load_config(tolerate_missing_default=True)
 
 
 def set_project(project: str) -> None:

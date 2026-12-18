@@ -10,6 +10,22 @@ equipo guarda `projects/` y `active-context/` en un workspace compartido, export
 
 ---
 
+## Primeros pasos
+
+Con minka ya instalado, de cero a la primera pregunta son tres pasos:
+
+1. **Crear el proyecto**: `minka new <nombre>` (si nunca configuraste minka, antes `minka init`).
+   Pregunta los repos, el stack y si aplica PCI, deja el contexto vivo listo y corre `minka doctor`.
+2. **Indexar** (solo si activaste la búsqueda semántica): `minka --index-repos --project <nombre>`.
+   Es incremental; repítelo tras cambios grandes. Sin índice minka igual lee, lista y busca con grep.
+3. **Arrancar**: `minka` dentro de un repo del proyecto, o `minka --project <nombre>` desde
+   cualquier carpeta. `/ayuda` dice por dónde empezar.
+
+Si corres `minka` en una terminal sin haber creado ningún proyecto, bajo el error aparecen estos
+mismos pasos (en scripts, pipes y el bridge la salida no cambia). El detalle de cada uno sigue abajo.
+
+---
+
 ## Usuario nuevo: 4 comandos
 
 ```bash
@@ -21,8 +37,9 @@ minka init
 
 # 3. Proyecto: detecta el stack del primer repo (go.mod / pyproject.toml / package.json),
 #    escribe STACK, COMPLIANCE y REPOS en projects/<p>/config.py, corre el doctor y sale.
-minka --new-project mi-proyecto --repo api=~/code/svc-api --repo core=~/code/svc-core
-#    interactivo (pregunta repos, stack y si aplica PCI):  minka --new-project mi-proyecto
+#    `minka new` es el alias de `minka --new-project`: mismo flujo, mismas opciones.
+minka new mi-proyecto --repo api=~/code/svc-api --repo core=~/code/svc-core
+#    interactivo (pregunta repos, stack y si aplica PCI):  minka new mi-proyecto
 #    sin preguntas para scripts:  … --stack python --compliance pci --yes
 
 # 4. Verificar y empezar (dentro de un repo del proyecto no hace falta --project:
@@ -72,23 +89,27 @@ eso viaja al modelo; las rutas de repos y los nombres de archivo sí son necesar
 
 ## Usuario actual: agregar un proyecto
 
-1. `minka --new-project nuevo-proyecto` (o `minka --new-project` y responde el nombre).
-2. En `<DATA_DIR>/config_local.py` agrega los repos del proyecto a `REPOS` con sus alias.
-   Ejemplo genérico con un repo de utilidades compartidas:
+1. `minka new nuevo-proyecto` (o `minka new` y responde el nombre; `minka --new-project` hace lo
+   mismo). Pregunta los repos, el stack, si aplica PCI y si se activa la búsqueda semántica, y
+   deja `REPOS`, `STACK` y `COMPLIANCE` escritos en `projects/nuevo-proyecto/config.py`. Sin
+   preguntas: `minka new nuevo-proyecto --repo pos=/ruta/a/svc-pos --repo core=/ruta/a/svc-core --yes`.
+2. Los repos quedan en el `config.py` del proyecto, no en `config_local.py`. Si comparten
+   carpeta se guardan relativos y `REPOS_ROOT` se fija en `<DATA_DIR>/config_local.py`; para
+   sumar o mover uno después, edita `REPOS` en el proyecto o, si la ruta solo cambia en tu
+   máquina, usa `REPOS_OVERRIDES` en `config_local.py`:
    ```python
-   REPOS = {
-       "pos":  "/ruta/a/svc-pos",
-       "core": "/ruta/a/svc-core",
-       "payment-crypto": "/ruta/a/svc-payment-crypto",
-   }
+   REPOS_OVERRIDES = {"core": "/otra/ruta/a/svc-core"}
    ```
 3. Completa `projects/nuevo-proyecto/config.py` (CORE_MODULE_NAME, PR_CHECKLIST,
-   AGENT_KNOWLEDGE, AGENT_TOOLS) y deja el knowledge en `knowledge/extracted/`.
+   AGENT_KNOWLEDGE, AGENT_TOOLS) y genera el knowledge con
+   `minka knowledge init --project nuevo-proyecto` (ver "Cargar contexto").
 4. Si el contexto vivo del equipo vive fuera del directorio de datos, apunta
    `ACTIVE_CONTEXT_DIR` en `config_local.py` a esa carpeta.
-5. Verifica: `minka doctor --project nuevo-proyecto` y, cuando haya knowledge,
-   `minka knowledge check --project nuevo-proyecto` (citas rotas → exit 1).
-6. Trabaja con `minka --project nuevo-proyecto` o fija `DEFAULT_PROJECT`.
+5. Verifica: `minka doctor --project nuevo-proyecto` (el alta ya lo corre una vez) y, cuando
+   haya knowledge, `minka knowledge check --project nuevo-proyecto` (citas rotas → exit 1).
+6. Trabaja con `minka` dentro de un repo del proyecto, con `minka --project nuevo-proyecto` o
+   fijando `DEFAULT_PROJECT`. Si `DEFAULT_PROJECT` apunta a un proyecto que ya no existe, minka
+   lo dice y sale con 2; `minka new`, `minka init` y `minka --help` siguen funcionando.
 
 ---
 
@@ -97,7 +118,8 @@ eso viaja al modelo; las rutas de repos y los nombres de archivo sí son necesar
 | Síntoma | Qué hacer |
 |---|---|
 | "Sesión AWS expirada" | `aws sso login --profile <perfil>` en otra terminal; el agente retoma |
-| `minka doctor` marca REPOS en ✗ | corrige las rutas en `config_local.py` (deben existir en tu disco) |
+| `minka doctor` marca REPOS en ✗ | corrige `REPOS` en `projects/<p>/config.py`, o `REPOS_ROOT` / `REPOS_OVERRIDES` en `config_local.py` (las rutas deben existir en tu disco) |
+| "DEFAULT_PROJECT='X' no existe" | crea el proyecto con `minka new X` o corrige `DEFAULT_PROJECT` en `config_local.py` |
 | El agente no encuentra el contexto vivo | revisa `ACTIVE_CONTEXT_DIR` y que exista `<proyecto>.md` |
 | Respuesta con `⚠ no existe` junto a una cita | el archivo citado no está en REPOS: la cita es falsa o el repo cambió |
 | Salida con formato raro | `minka --plain` o `MINKA_PLAIN=1` |
